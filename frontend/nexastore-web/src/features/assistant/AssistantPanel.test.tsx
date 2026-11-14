@@ -1,4 +1,6 @@
 import { render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement } from "react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantPanel } from "./AssistantPanel";
@@ -8,6 +10,15 @@ vi.mock("./api", () => ({
   getAssistantStatus: vi.fn(),
   streamAssistantResponse: vi.fn(),
 }));
+
+function renderWithQueryClient(ui: ReactElement) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>,
+  );
+}
 
 describe("AssistantPanel", () => {
   beforeEach(() => {
@@ -32,23 +43,23 @@ describe("AssistantPanel", () => {
   });
 
   it("shows the cloud provider and transparent capability boundary", async () => {
-    render(<AssistantPanel open onClose={() => undefined} />);
+    renderWithQueryClient(<AssistantPanel open onClose={() => undefined} />);
 
     expect(screen.getByRole("dialog", { name: "Nexa AI assistant" })).toBeInTheDocument();
     expect(await screen.findByText("OpenAI · gpt-5.6-terra")).toBeInTheDocument();
     expect(screen.getByText("Cloud")).toBeInTheDocument();
-    expect(screen.getByText(/answer from NexaStore’s indexed/i)).toBeInTheDocument();
+    expect(screen.getByText(/coordinate specialist agents/i)).toBeInTheDocument();
   });
 
   it("does not render while closed", () => {
-    render(<AssistantPanel open={false} onClose={() => undefined} />);
+    renderWithQueryClient(<AssistantPanel open={false} onClose={() => undefined} />);
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("allows the response style to be selected", async () => {
     const user = userEvent.setup();
-    render(<AssistantPanel open onClose={() => undefined} />);
+    renderWithQueryClient(<AssistantPanel open onClose={() => undefined} />);
 
     const detailed = screen.getByRole("button", { name: "Detailed" });
     await user.click(detailed);
@@ -73,7 +84,7 @@ describe("AssistantPanel", () => {
       },
     );
     const user = userEvent.setup();
-    render(<AssistantPanel open onClose={() => undefined} />);
+    renderWithQueryClient(<AssistantPanel open onClose={() => undefined} />);
 
     await user.click(
       screen.getByRole("button", {
@@ -88,6 +99,13 @@ describe("AssistantPanel", () => {
   it("shows the JEV route and evidence verification result", async () => {
     vi.mocked(streamAssistantResponse).mockImplementation(
       async (_messages, _responseStyle, onEvent) => {
+        onEvent({
+          type: "handoff",
+          fromAgent: "NexaStore Orchestrator",
+          toAgent: "NexaStore Sales Agent",
+          intent: "shopping-and-recommendations",
+          reasonCode: "sales-default-route",
+        });
         onEvent({
           type: "governance",
           route: "mixed",
@@ -109,7 +127,7 @@ describe("AssistantPanel", () => {
       },
     );
     const user = userEvent.setup();
-    render(<AssistantPanel open onClose={() => undefined} />);
+    renderWithQueryClient(<AssistantPanel open onClose={() => undefined} />);
 
     await user.click(
       screen.getByRole("button", {
@@ -118,6 +136,7 @@ describe("AssistantPanel", () => {
     );
 
     expect(await screen.findByText(/JEV · mixed · knowledge-and-live-commerce/i)).toBeInTheDocument();
+    expect(screen.getByText(/NexaStore Orchestrator → NexaStore Sales Agent/i)).toBeInTheDocument();
     expect(screen.getByText("Evidence verified")).toBeInTheDocument();
   });
 
@@ -129,7 +148,7 @@ describe("AssistantPanel", () => {
       },
     );
     const user = userEvent.setup();
-    render(<AssistantPanel open onClose={() => undefined} />);
+    renderWithQueryClient(<AssistantPanel open onClose={() => undefined} />);
 
     await user.click(screen.getByRole("button", { name: "Summarize the return policy and cite the source." }));
 
@@ -145,7 +164,7 @@ describe("AssistantPanel", () => {
         onEvent({ type: "done", requestId: "retry", chunks: 1, elapsedMs: 25 });
       });
     const user = userEvent.setup();
-    render(<AssistantPanel open onClose={() => undefined} />);
+    renderWithQueryClient(<AssistantPanel open onClose={() => undefined} />);
 
     await user.click(
       screen.getByRole("button", {

@@ -59,13 +59,34 @@
             IReadOnlyList<string> Controls
         );
 
+    public sealed record SpecialistAgentProfileDto(
+        string Id,
+        string Name,
+        string Role,
+        IReadOnlyList<string> AllowedTools);
+
+    public sealed record MultiAgentProfileDto(
+        bool Enabled,
+        string Orchestrator,
+        string Strategy,
+        int MaximumHandoffs,
+        IReadOnlyList<SpecialistAgentProfileDto> Agents,
+        IReadOnlyList<string> Controls);
+
+    public sealed record AgentHandoffDto(
+        string FromAgent,
+        string ToAgent,
+        string Intent,
+        string ReasonCode);
+
     public sealed record AssistantStreamUpdate(
         string Type,
         string? Content = null,
         string? ToolName = null,
         string? ToolLabel = null,
         JevDecisionDto? Decision = null,
-        JevVerificationDto? Verification = null)
+        JevVerificationDto? Verification = null,
+        AgentHandoffDto? Handoff = null)
     {
         public static AssistantStreamUpdate Delta(string content) => new("delta", Content: content);
         public static AssistantStreamUpdate Tool(string name, string label) => new("tool", ToolName:name, ToolLabel: label);
@@ -73,7 +94,8 @@
             new("governance", Decision:decision);
         public static AssistantStreamUpdate GovernanceVerification(JevVerificationDto verification) =>
             new("verification", Verification:verification);
-
+        public static AssistantStreamUpdate AgentHandoff(AgentHandoffDto handoff) =>
+            new("handoff", Handoff:handoff);
     }
 
     public interface INexaAssistantService

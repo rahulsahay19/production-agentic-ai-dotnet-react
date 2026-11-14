@@ -3,6 +3,7 @@ import {
   CircleStop,
   Cpu,
   DatabaseZap,
+  Network,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -13,6 +14,8 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { cartKey } from "@/features/cart/queries";
 import { getAssistantStatus, streamAssistantResponse } from "./api";
 import type {
   AssistantMessage,
@@ -25,13 +28,14 @@ const suggestions = [
   "Show me AI-ready laptops with at least 16 GB VRAM.",
   "What hardware does the local LLM guide recommend?",
   "Summarize the return policy and cite the source.",
+  "Add one NexaBook AI Studio 16 to my cart.",
 ];
 
 const welcome: AssistantMessage = {
   id: "welcome",
   role: "assistant",
   content:
-    "Hi, I’m Nexa AI. I can search the live catalog, check inventory, and answer from NexaStore’s indexed product, buying-guide, policy, and support documents with citations.",
+    "Hi, I’m Nexa AI. I coordinate specialist agents for product discovery, support, policy, enterprise guidance, demo-cart changes, and explicitly confirmed orders.",
 };
 
 const responseStyles: { value: AssistantResponseStyle; label: string }[] = [
@@ -55,6 +59,7 @@ export function AssistantPanel({
   const [streaming, setStreaming] = useState(false);
   const [elapsedMs, setElapsedMs] = useState<number>();
   const [error, setError] = useState<string>();
+  const queryClient = useQueryClient();
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -116,6 +121,9 @@ export function AssistantPanel({
             );
           }
           if (event.type === "tool") {
+            if (["add_to_cart", "update_cart_item", "remove_cart_item", "place_order"].includes(event.name)) {
+              void queryClient.invalidateQueries({ queryKey: cartKey });
+            }
             setMessages((current) =>
               current.map((message) =>
                 message.id === assistantId
@@ -135,6 +143,15 @@ export function AssistantPanel({
               current.map((message) =>
                 message.id === assistantId
                   ? { ...message, governance: event }
+                  : message,
+              ),
+            );
+          }
+          if (event.type === "handoff") {
+            setMessages((current) =>
+              current.map((message) =>
+                message.id === assistantId
+                  ? { ...message, handoff: event }
                   : message,
               ),
             );
@@ -234,6 +251,12 @@ export function AssistantPanel({
                     : "rounded-tl-sm border border-white/8 bg-white/5 text-slate-300"
                 }`}
               >
+                {message.handoff && (
+                  <div className="mb-2 flex items-center gap-2 rounded-lg border border-amber-300/20 bg-amber-300/7 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                    <Network size={12} />
+                    {message.handoff.fromAgent} → {message.handoff.toAgent}
+                  </div>
+                )}
                 {message.governance && (
                   <div className="mb-2 flex items-center gap-2 rounded-lg border border-violet-300/20 bg-violet-300/7 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-200">
                     <ShieldCheck size={12} />

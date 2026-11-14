@@ -6,11 +6,19 @@ export type AssistantMessage = {
   role: AssistantRole;
   content: string;
   tools?: AssistantToolActivity[];
+  handoff?: AgentHandoff;
   governance?: JevDecision;
   verification?: JevVerification;
 };
 
 export type AssistantToolActivity = { name: string; label: string };
+
+export type AgentHandoff = {
+  fromAgent: string;
+  toAgent: string;
+  intent: string;
+  reasonCode: string;
+};
 
 export type JevDecision = {
   route: string;
@@ -45,6 +53,7 @@ export type AssistantStreamEvent =
     }
   | { type: "delta"; sequence: number; content: string }
   | { type: "tool"; name: string; label: string }
+  | ({ type: "handoff" } & AgentHandoff)
   | ({ type: "governance" } & JevDecision)
   | ({ type: "verification" } & JevVerification)
   | { type: "done"; requestId: string; chunks: number; elapsedMs: number }

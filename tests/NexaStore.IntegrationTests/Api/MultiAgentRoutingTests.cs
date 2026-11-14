@@ -1,0 +1,69 @@
+﻿using NexaStore.Application.AI;
+using NexaStore.Infrastructure.AI;
+
+namespace NexaStore.IntegrationTests.Api;
+
+public sealed class MultiAgentRoutingTests
+{
+    private readonly NexaStoreAgentRouter _router = new();
+
+    [Theory]
+    [InlineData("Recommend an available laptop for local LLMs.", NexaStoreAgentIds.Sales)]
+    [InlineData("Compare the RAM and VRAM specifications.", NexaStoreAgentIds.Product)]
+    [InlineData("My docking station is not working.", NexaStoreAgentIds.Support)]
+    [InlineData("Summarize the return policy.", NexaStoreAgentIds.Policy)]
+    [InlineData("We need an enterprise fleet deployment plan.", NexaStoreAgentIds.Enterprise)]
+    [InlineData("Add this laptop to my cart.", NexaStoreAgentIds.CommerceOperations)]
+    public void Route_SelectsNarrowestSpecialist(string request, string expectedAgent)
+    {
+        var route = _router.Route([new AssistantMessageDto("user", request)]);
+
+        Assert.Equal(expectedAgent, route.AgentId);
+        Assert.False(string.IsNullOrWhiteSpace(route.ReasonCode));
+    }
+
+    [Fact]
+    public void Route_KeepsImmediateCheckoutFollowUpWithCommerceOperations()
+    {
+        var route = _router.Route(
+        [
+            new AssistantMessageDto("user", "Place the order."),
+            new AssistantMessageDto("assistant", "What shipping address should I use?"),
+            new AssistantMessageDto("user", "Use 21 Market Road, Pune, Maharashtra 411001, IN.")
+        ]);
+
+        Assert.Equal(NexaStoreAgentIds.CommerceOperations, route.AgentId);
+        Assert.Equal("commerce-follow-up-context-detected", route.ReasonCode);
+    }
+
+    [Fact]
+    public void Route_DoesNotLetOlderCommerceContextOverrideANewExplicitIntent()
+    {
+        var route = _router.Route(
+        [
+            new AssistantMessageDto("user", "Show my cart."),
+            new AssistantMessageDto("assistant", "Your cart contains one laptop."),
+            new AssistantMessageDto("user", "Now summarize the return policy.")
+        ]);
+
+        Assert.Equal(NexaStoreAgentIds.Policy, route.AgentId);
+    }
+
+    [Fact]
+    public void Catalog_UsesLeastPrivilegeToolSets()
+    {
+        var catalog = new NexaStoreAgentCatalog();
+
+        var policy = catalog.GetRequired(NexaStoreAgentIds.Policy);
+        var sales = catalog.GetRequired(NexaStoreAgentIds.Sales);
+
+        Assert.Equal(["search_knowledge_base"], policy.AllowedTools);
+        Assert.Contains("search_products", sales.AllowedTools);
+        Assert.Contains("check_inventory", sales.AllowedTools);
+        var commerce = catalog.GetRequired(NexaStoreAgentIds.CommerceOperations);
+        Assert.Contains("add_to_cart", commerce.AllowedTools);
+        Assert.Contains("place_order", commerce.AllowedTools);
+        Assert.DoesNotContain("add_to_cart", policy.AllowedTools);
+        Assert.Equal(6, catalog.All.Count);
+    }
+}

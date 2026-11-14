@@ -26,11 +26,15 @@ public static class DependencyInjection
         AiOptions options,
         SingleAgentOptions agentOptions,
         AgentHarnessOptions harnessOptions,
+        MultiAgentOptions multiAgentOptions,
+        CommerceAgentOptions commerceAgentOptions,
         JevOptions jevOptions)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(harnessOptions);
         ArgumentNullException.ThrowIfNull(agentOptions);
+        ArgumentNullException.ThrowIfNull(multiAgentOptions);
+        ArgumentNullException.ThrowIfNull(commerceAgentOptions);
         ArgumentNullException.ThrowIfNull(jevOptions);
         options.Validate();
         agentOptions.Validate();
@@ -39,7 +43,12 @@ public static class DependencyInjection
         services.AddSingleton(options);
         services.AddSingleton(agentOptions);
         services.AddSingleton(harnessOptions);
+        services.AddSingleton(multiAgentOptions);
+        services.AddSingleton(commerceAgentOptions);
         services.AddSingleton(jevOptions);
+        services.AddSingleton<NexaStoreAgentCatalog>();
+        services.AddSingleton<IAgentRouter, NexaStoreAgentRouter>();
+        services.AddSingleton<OrderConfirmationStore>();
 
         if (!options.Enabled)
         {
@@ -99,7 +108,15 @@ public static class DependencyInjection
         services.AddScoped<IAgentRunObserver, LoggingAgentRunObserver>();
         services.AddScoped<IAgentHarness, NexaStoreAgentHarness>();
         services.AddScoped<NexaStoreAiTools>();
-        services.AddScoped<INexaAssistantService, NexaStoreSupportShoppingAgent>();
+        if(multiAgentOptions.Enabled)
+        {
+            services.AddScoped<INexaAssistantService, NexaStoreMultiAgentOrchestrator>();
+        }
+        else
+        {
+            services.AddScoped<INexaAssistantService, NexaStoreSupportShoppingAgent>();
+        }
+        
         return services;
     }
 

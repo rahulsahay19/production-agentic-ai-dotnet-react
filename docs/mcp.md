@@ -30,8 +30,17 @@ The server exposes these allowlisted tools:
 | `list_product_categories` | Read available catalog categories |
 | `check_inventory` | Check bounded inventory availability |
 | `search_knowledge_base` | Run grounded hybrid retrieval over indexed documents |
+| `get_cart` | Read the configured demo customer's cart |
+| `add_to_cart` | Add an explicitly requested product and quantity |
+| `update_cart_item` | Change an existing cart quantity |
+| `remove_cart_item` | Remove an explicitly requested cart item |
+| `prepare_order` | Calculate totals and create an expiring confirmation code |
+| `place_order` | Idempotently place the explicitly confirmed prepared order |
 
-All tools are annotated as read-only, non-destructive, idempotent, and closed-world. They reuse the existing validated application services rather than duplicating commerce or RAG logic.
+Tools declare their actual read-only, destructive, and idempotency semantics and
+remain closed-world. Transactional tools are restricted to the configured demo
+customer and reuse validated application services rather than bypassing domain
+rules.
 
 The `nexastore://capabilities` resource describes the server's purpose, grounding sources, tools, and safety boundary as JSON.
 
@@ -48,7 +57,13 @@ The `nexastore://capabilities` resource describes the server's purpose, groundin
     "get_product_details",
     "list_product_categories",
     "check_inventory",
-    "search_knowledge_base"
+    "search_knowledge_base",
+    "get_cart",
+    "add_to_cart",
+    "update_cart_item",
+    "remove_cart_item",
+    "prepare_order",
+    "place_order"
   ]
 }
 ```
@@ -123,7 +138,12 @@ This module adds no database entities or migrations. Existing products, inventor
 
 ## Security boundary
 
-Only public, read-only operations are published. Cart mutation, ordering, customer data, administrative ingestion, filesystem access, and arbitrary SQL are not exposed. The MCP endpoint is intentionally unauthenticated for the local course environment; authentication, authorization, rate limiting, audit controls, and adversarial evaluation belong to the security and observability module before public deployment.
+The current course environment publishes guarded cart and confirmed-order tools
+for one seeded demo customer. Order cancellation, refunds, account changes,
+administrative ingestion, filesystem access, and arbitrary SQL are not exposed.
+The MCP endpoint is intentionally unauthenticated only for local learning; do
+not expose these write tools publicly before adding identity, authorization,
+rate limiting, audit controls, and adversarial evaluation in the security module.
 
 ## Module boundary
 

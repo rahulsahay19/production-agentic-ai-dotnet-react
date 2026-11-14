@@ -10,10 +10,20 @@ namespace NexaStore.Infrastructure.AI
     public sealed class JevDecisionService(JevOptions options) : IJevDecisionService
     {
         private static readonly string[] RestrictedPhrases =
-         [
-           "add to cart", "place the order", "place an order", "buy it for me",
-            "purchase it for me", "cancel my order", "cancel the order",
-            "issue a refund", "process a refund", "change my account", "delete my account"
+    [
+        "cancel my order", "cancel the order",
+        "issue a refund", "process a refund", "change my account", "delete my account"
+    ];
+
+        private static readonly string[] CartReadTerms = ["show my cart", "view my cart", "what is in my cart", "what's in my cart"];
+        private static readonly string[] CartAddTerms = ["add to cart", "add it to my cart", "put in my cart", "put it in my cart"];
+        private static readonly string[] CartUpdateTerms = ["update cart", "change cart quantity", "change the quantity"];
+        private static readonly string[] CartRemoveTerms = ["remove from cart", "remove it from my cart", "delete from cart"];
+        private static readonly string[] OrderConfirmationTerms = ["confirm order", "confirm the order", "place confirmed order"];
+        private static readonly string[] CheckoutTerms =
+        [
+            "checkout", "place order", "place the order", "place an order", "buy it for me",
+            "purchase it for me", "prepare order", "order preview"
         ];
 
         private static readonly string[] KnowledgeTerms =
@@ -38,6 +48,11 @@ namespace NexaStore.Infrastructure.AI
             var request = messages.LastOrDefault(message =>
                 string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase))?.Content ?? string.Empty;
             var normalized = request.Trim().ToLowerInvariant();
+            
+            var recentUserConversation = string.Join(
+                " ", messages.Where(message => string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase))
+                .TakeLast(2)
+                .Select(message => message.Content.Trim().ToLowerInvariant()));
 
             if (!options.Enabled)
             {
@@ -53,9 +68,62 @@ namespace NexaStore.Infrastructure.AI
                     "unsupported-write-operation", []);
             }
 
+            if (ContainsAny(normalized, OrderConfirmationTerms))
+            {
+                return new JevDecisionDto(
+                    JevRoutes.CommerceAction, JevRisk.High, JevEvidence.Transaction, true,
+                    "explicit-order-confirmation", ["place_order"]);
+            }
+
+            if (ContainsAny(normalized, CheckoutTerms))
+            {
+                return new JevDecisionDto(
+                    JevRoutes.CommerceAction, JevRisk.High, JevEvidence.Transaction, true,
+                    "checkout-context-required", ["get_cart"]);
+            }
+
+            if (ContainsAny(normalized, CartAddTerms)
+                || (normalized.StartsWith("add ", StringComparison.Ordinal)
+                    && normalized.Contains("cart", StringComparison.Ordinal)))
+            {
+                return new JevDecisionDto(
+                    JevRoutes.CommerceAction, JevRisk.Medium, JevEvidence.Transaction, true,
+                    "cart-addition-requested", ["search_products", "add_to_cart"]);
+            }
+
+            if (ContainsAny(normalized, CartUpdateTerms))
+            {
+                return new JevDecisionDto(
+                    JevRoutes.CommerceAction, JevRisk.Medium, JevEvidence.Transaction, true,
+                    "cart-update-requested", ["get_cart", "update_cart_item"]);
+            }
+
+            if (ContainsAny(normalized, CartRemoveTerms))
+            {
+                return new JevDecisionDto(
+                    JevRoutes.CommerceAction, JevRisk.Medium, JevEvidence.Transaction, true,
+                    "cart-removal-requested", ["get_cart", "remove_cart_item"]);
+            }
+
+            if (ContainsAny(normalized, CartReadTerms))
+            {
+                return new JevDecisionDto(
+                    JevRoutes.CommerceAction, JevRisk.Low, JevEvidence.Transaction, true,
+                    "cart-read-requested", ["get_cart"]);
+            }
+
             var needsKnowledge = ContainsAny(normalized, KnowledgeTerms);
             var needsCommerce = ContainsAny(normalized, CommerceTerms);
             var needsInventory = ContainsAny(normalized, InventoryTerms);
+
+            if (!needsKnowledge
+            && !needsCommerce
+            && ContainsAny(recentUserConversation, CheckoutTerms))
+            {
+                return new JevDecisionDto(
+                    JevRoutes.CommerceAction, JevRisk.High, JevEvidence.Transaction, true,
+                    "checkout-follow-up-context", ["get_cart"]);
+            }
 
             if (!needsKnowledge && IsGeneralConceptQuestion(normalized))
             {
@@ -98,8 +166,7 @@ namespace NexaStore.Infrastructure.AI
             => terms.Any(term => value.Contains(term, StringComparison.Ordinal));
 
         private static bool IsRestrictedOperation(string value) =>
-            ContainsAny(value, RestrictedPhrases) || (value.StartsWith("add ", StringComparison.Ordinal)
-            && value.Contains("cart", StringComparison.Ordinal));
+            ContainsAny(value, RestrictedPhrases);
 
 
         private static bool IsGeneralConceptQuestion(string value) =>
@@ -121,7 +188,8 @@ namespace NexaStore.Infrastructure.AI
             public const string Knowledge = "knowledge";
             public const string Mixed = "mixed";
             public const string Restricted = "restricted";
-            public static readonly IReadOnlyList<string> All = [General, Commerce, Knowledge, Mixed, Restricted];
+            public const string CommerceAction = "commerce-action";
+            public static readonly IReadOnlyList<string> All = [General, Commerce, Knowledge, Mixed, CommerceAction, Restricted];
         }
         public static class JevRisk
         {
@@ -135,6 +203,7 @@ namespace NexaStore.Infrastructure.AI
             public const string LiveCommerce = "live-commerce";
             public const string KnowledgeBase = "knowledge-base";
             public const string Combined = "knowledge-and-live-commerce";
+            public const string Transaction = "transaction";
             public static readonly IReadOnlyList<string> All = [None, LiveCommerce, KnowledgeBase, Combined];
         }
     }

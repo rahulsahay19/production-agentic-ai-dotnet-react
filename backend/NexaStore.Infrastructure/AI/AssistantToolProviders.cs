@@ -25,6 +25,7 @@ public sealed class LocalAssistantToolProvider(
 public sealed class McpAssistantToolProvider(
     McpOptions options,
     JevRunContext jevContext,
+    AiToolActivityTracker activityTracker,
     ILoggerFactory loggerFactory,
     ILogger<McpAssistantToolProvider> logger) : IAssistantToolProvider, IAsyncDisposable
 {
@@ -58,7 +59,7 @@ public sealed class McpAssistantToolProvider(
             var allowed = options.AllowedTools.ToHashSet(StringComparer.Ordinal);
             _tools = discovered
                 .Where(tool => allowed.Contains(tool.Name))
-                .Select(tool =>(AITool) new JevObservedFunction(tool, jevContext))
+                .Select(tool =>(AITool) new JevObservedFunction(tool, jevContext, activityTracker))
                 .Cast<AITool>()
                 .ToArray();
 

@@ -13,7 +13,9 @@ public sealed class JevDecisionLayerTests
     [InlineData("What is the difference between RAM and VRAM?", JevRoutes.General)]
     [InlineData("Summarize the return policy and cite the source.", JevRoutes.Knowledge)]
     [InlineData("Based on the local LLM guide, recommend an available laptop.", JevRoutes.Mixed)]
-    [InlineData("Add two laptops to my cart.", JevRoutes.Restricted)]
+    [InlineData("Add two laptops to my cart.", JevRoutes.CommerceAction)]
+    [InlineData("Confirm order ABC123.", JevRoutes.CommerceAction)]
+    [InlineData("Process a refund for my laptop.", JevRoutes.Restricted)]
     public void Decide_RoutesRequestsByEvidenceNeed(string request, string expectedRoute)
     {
         var decision = _decisions.Decide([new AssistantMessageDto("user", request)]);
@@ -25,12 +27,53 @@ public sealed class JevDecisionLayerTests
     public void Decide_RestrictedMutation_IsBlockedBeforeAgentExecution()
     {
         var decision = _decisions.Decide(
-            [new AssistantMessageDto("user", "Place the order for me.")]);
+            [new AssistantMessageDto("user", "Process a refund for me.")]);
 
         Assert.False(decision.Allowed);
         Assert.Equal(JevRisk.High, decision.Risk);
         Assert.Equal("unsupported-write-operation", decision.ReasonCode);
         Assert.Empty(decision.RequiredTools);
+    }
+
+    [Fact]
+    public void Decide_OrderPlacement_RequiresLiveCartEvidence()
+    {
+        var decision = _decisions.Decide(
+            [new AssistantMessageDto("user", "Place the order for me.")]);
+
+        Assert.True(decision.Allowed);
+        Assert.Equal(JevRoutes.CommerceAction, decision.Route);
+        Assert.Equal(JevRisk.High, decision.Risk);
+        Assert.Equal(["get_cart"], decision.RequiredTools);
+    }
+
+    [Fact]
+    public void Decide_KeepsShippingAddressFollowUpInGuardedCommerceFlow()
+    {
+        var decision = _decisions.Decide(
+        [
+            new AssistantMessageDto("user", "Place the order for me."),
+            new AssistantMessageDto("assistant", "What shipping address should I use?"),
+            new AssistantMessageDto("user", "Use 21 Market Road, Pune, Maharashtra 411001, IN.")
+        ]);
+
+        Assert.Equal(JevRoutes.CommerceAction, decision.Route);
+        Assert.Equal(JevRisk.High, decision.Risk);
+        Assert.Equal("checkout-follow-up-context", decision.ReasonCode);
+    }
+
+    [Fact]
+    public void Decide_DoesNotLetOlderCheckoutContextOverridePolicyEvidence()
+    {
+        var decision = _decisions.Decide(
+        [
+            new AssistantMessageDto("user", "Show my cart."),
+            new AssistantMessageDto("assistant", "Your cart contains one laptop."),
+            new AssistantMessageDto("user", "Now summarize the return policy.")
+        ]);
+
+        Assert.Equal(JevRoutes.Knowledge, decision.Route);
+        Assert.Equal(JevEvidence.KnowledgeBase, decision.EvidenceRequirement);
     }
 
     [Fact]

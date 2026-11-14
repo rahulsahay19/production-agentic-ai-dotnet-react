@@ -44,7 +44,8 @@ selected route and evidence policy, but cannot weaken or bypass it.
 | `commerce` | Find current AI laptops or check stock | Live product tools, plus inventory when requested |
 | `knowledge` | Summarize the return policy | Knowledge-base search and a document/page citation |
 | `mixed` | Use a buying guide to recommend an available laptop | Knowledge search, product search, inventory when requested, and a citation |
-| `restricted` | Place an order or issue a refund | Blocked before the LLM because this agent is read-only |
+| `commerce-action` | Add to cart, prepare checkout, confirm an order | Transaction tools required; order placement requires an expiring confirmation code |
+| `restricted` | Cancel an order, issue a refund, or change an account | Blocked before the LLM |
 
 Restricted requests receive a fixed capability-boundary response. This avoids
 spending model tokens on an action that the application has already forbidden.

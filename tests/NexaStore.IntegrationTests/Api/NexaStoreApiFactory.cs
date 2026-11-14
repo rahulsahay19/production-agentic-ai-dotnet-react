@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NexaStore.Application.AI;
+using NexaStore.Infrastructure.AI;
 using NexaStore.Infrastructure.Persistence;
 using NexaStore.Infrastructure.Persistence.Seeding;
 using System.Runtime.CompilerServices;
@@ -74,6 +75,11 @@ public sealed class NexaStoreApiFactory : WebApplicationFactory<Program>, IAsync
         {
             await Task.Yield();
             cancellationToken.ThrowIfCancellationRequested();
+            yield return AssistantStreamUpdate.AgentHandoff(new AgentHandoffDto(
+                "NexaStore Orchestrator",
+                "NexaStore Sales Agent",
+                "shopping-and-recommendations",
+                "sales-default-route"));
             yield return AssistantStreamUpdate.GovernanceDecision(new JevDecisionDto(
                 JevRoutes.Commerce,
                 JevRisk.Medium,

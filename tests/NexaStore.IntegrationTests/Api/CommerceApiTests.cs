@@ -39,7 +39,7 @@ public sealed class CommerceApiTests(NexaStoreApiFactory factory) : IClassFixtur
         var names = tools.Select(tool => tool.Name).Order().ToArray();
 
         Assert.Equal(
-            ["check_inventory", "get_product_details", "list_product_categories", "search_knowledge_base", "search_products"],
+            ["add_to_cart", "check_inventory", "get_cart", "get_product_details", "list_product_categories", "place_order", "prepare_order", "remove_cart_item", "search_knowledge_base", "search_products", "update_cart_item"],
             names);
         var resources = await client.ListResourcesAsync(cancellationToken: CancellationToken.None);
         Assert.Contains(resources, resource => resource.Uri == "nexastore://capabilities");
@@ -139,11 +139,12 @@ public sealed class CommerceApiTests(NexaStoreApiFactory factory) : IClassFixtur
         Assert.Contains("streaming", status.Capabilities);
         Assert.Contains("product-tools", status.Capabilities);
         Assert.Contains("balanced", status.ResponseStyles);
-        Assert.Contains("single-agent", status.Capabilities);
+        Assert.Contains("multi-agent", status.Capabilities);
+        Assert.Contains("bounded-handoffs", status.Capabilities);
     }
 
     [Fact]
-    public async Task AgentProfile_DescribesBoundedSupportAndShoppingAgent()
+    public async Task AgentProfile_DescribesBoundedOrchestrator()
     {
         var client = factory.CreateClient();
 
@@ -152,10 +153,10 @@ public sealed class CommerceApiTests(NexaStoreApiFactory factory) : IClassFixtur
             CancellationToken.None);
 
         Assert.NotNull(profile);
-        Assert.Equal("NexaStore Support & Shopping Agent", profile.Name);
+        Assert.Equal("NexaStore Orchestrator", profile.Name);
         Assert.Equal(5, profile.MaximumToolIterations);
-        Assert.Contains(profile.Boundaries, boundary => boundary.Contains("No delegation", StringComparison.Ordinal));
-        Assert.Contains(profile.Boundaries, boundary => boundary.Contains("No cart", StringComparison.Ordinal));
+        Assert.Contains(profile.Boundaries, boundary => boundary.Contains("one specialist", StringComparison.Ordinal));
+        Assert.Contains(profile.Boundaries, boundary => boundary.Contains("recursive", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -185,12 +186,32 @@ public sealed class CommerceApiTests(NexaStoreApiFactory factory) : IClassFixtur
 
         Assert.NotNull(profile);
         Assert.True(profile.Enabled);
-        Assert.Equal(120, profile.MaximumRunDurationSeconds);
+        Assert.Equal(300, profile.MaximumRunDurationSeconds);
         Assert.Equal(20, profile.MaximumConversationMessages);
         Assert.Equal(5, profile.MaximumToolIterations);
         Assert.Contains("search_products", profile.AllowedTools);
         Assert.Contains(profile.Controls, item => item.Contains("tool allowlisting", StringComparison.Ordinal));
         Assert.Contains(profile.Controls, item => item.Contains("JEV", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task MultiAgentProfile_DescribesOrchestratorAndSpecialists()
+    {
+        var client = factory.CreateClient();
+
+        var profile = await client.GetFromJsonAsync<MultiAgentProfileDto>(
+            "/api/assistant/agents",
+            CancellationToken.None);
+
+        Assert.NotNull(profile);
+        Assert.True(profile.Enabled);
+        Assert.Equal("NexaStore Orchestrator", profile.Orchestrator);
+        Assert.Equal(1, profile.MaximumHandoffs);
+        Assert.Equal(6, profile.Agents.Count);
+        Assert.Contains(profile.Agents, agent => agent.Id == NexaStoreAgentIds.Policy);
+        Assert.Contains(profile.Agents, agent => agent.Id == NexaStoreAgentIds.Enterprise);
+        Assert.Contains(profile.Agents, agent => agent.Id == NexaStoreAgentIds.CommerceOperations);
+        Assert.Contains(profile.Controls, item => item.Contains("least-privilege", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -222,6 +243,8 @@ public sealed class CommerceApiTests(NexaStoreApiFactory factory) : IClassFixtur
         Assert.Contains("\"responseStyle\":\"balanced\"", body);
         Assert.Contains("event: delta", body);
         Assert.Contains("event: tool", body);
+        Assert.Contains("event: handoff", body);
+        Assert.Contains("\"toAgent\":\"NexaStore Sales Agent\"", body);
         Assert.Contains("event: governance", body);
         Assert.Contains("event: verification", body);
         Assert.Contains("\"route\":", body);
@@ -236,7 +259,7 @@ public sealed class CommerceApiTests(NexaStoreApiFactory factory) : IClassFixtur
     }
 
     [Fact]
-    public async Task AiProductTools_SearchSeededCatalogAndExposeOnlyReadOperations()
+    public async Task AiTools_SearchSeededCatalogAndExposeGovernedOperations()
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var tools = scope.ServiceProvider.GetRequiredService<NexaStoreAiTools>();
@@ -261,8 +284,42 @@ public sealed class CommerceApiTests(NexaStoreApiFactory factory) : IClassFixtur
             Assert.True(product.LocalLlmReady);
         });
         Assert.Equal(
-            ["search_products", "get_product_details", "list_product_categories", "check_inventory", "search_knowledge_base"],
+            ["search_products", "get_product_details", "list_product_categories", "check_inventory", "search_knowledge_base", "get_cart", "add_to_cart", "update_cart_item", "remove_cart_item", "prepare_order", "place_order"],
             names);
+    }
+
+    [Fact]
+    public async Task CommerceAgentTools_AddPreviewAndPlaceOrderIdempotently()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var tools = scope.ServiceProvider.GetRequiredService<NexaStoreAiTools>();
+        var product = (await tools.SearchProductsAsync(
+            keyword: "NexaBook AI Studio 16",
+            cancellationToken: CancellationToken.None)).Items.Single();
+
+        var cart = await tools.AddToCartAsync(product.ProductId, 1, CancellationToken.None);
+        var preview = await tools.PrepareOrderAsync(
+            "Aarav Sharma",
+            "101 Developer Avenue",
+            "Bengaluru",
+            "Karnataka",
+            "560001",
+            "IN",
+            CancellationToken.None);
+
+        Assert.True(cart.Success);
+        Assert.True(preview.Success);
+        Assert.NotNull(preview.ConfirmationCode);
+        Assert.True(preview.TotalAmount > preview.Subtotal);
+
+        var placed = await tools.PlaceOrderAsync(preview.ConfirmationCode!, CancellationToken.None);
+        var replay = await tools.PlaceOrderAsync(preview.ConfirmationCode!, CancellationToken.None);
+
+        Assert.True(placed.Success);
+        Assert.False(placed.IdempotentReplay);
+        Assert.True(replay.Success);
+        Assert.True(replay.IdempotentReplay);
+        Assert.Equal(placed.OrderId, replay.OrderId);
     }
 
     [Fact]

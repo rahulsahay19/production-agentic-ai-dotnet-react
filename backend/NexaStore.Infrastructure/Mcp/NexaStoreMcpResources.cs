@@ -9,23 +9,30 @@ namespace NexaStore.Infrastructure.Mcp
         [McpServerResource(
             UriTemplate = "nexastore://capabilities",
             Name = "nexastore-capabilities",
-            Title = "NexaStore MCP Capabilities",
-            MimeType = "application/JSON")]
-
+            Title = "NexaStore MCP capabilities",
+            MimeType = "application/json")]
         public string GetCapabilities() => JsonSerializer.Serialize(new
         {
             service = "NexaStore",
             version = "1.0",
             transport = "Streamable HTTP",
-            access = "read-only",
-            domains = new[] { "catalogue", "product-details", "inventory", "categories", "knowledge-base"},
+            access = "read-only plus guarded demo-customer commerce operations",
+            domains = new[] { "catalogue", "product-details", "inventory", "categories", "knowledge-base", "cart", "checkout" },
             grounding = new
             {
                 retrieval = "hybrid",
                 citations = true,
-                insufficientEvidenceRefusal = true,
+                insufficientEvidenceRefusal = true
             },
-            boundaries = new[] {"no carts", "no orders", "no customer data", "no write operations"}
+            boundaries = new[]
+            {
+            "configured demo customer only",
+            "explicit order preview and confirmation required",
+            "no order cancellation",
+            "no refunds",
+            "no account changes",
+            "local course environment; authenticate before public deployment"
+        }
         });
     }
 }

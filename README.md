@@ -40,8 +40,9 @@ read-only capabilities are published and consumed through the Model Context
 Protocol (MCP) by the NexaStore Support & Shopping Agent. A deterministic JEV
 decision layer now governs routing, evidence requirements, and post-response
 verification. A reusable agent harness now owns execution budgets, run context,
-tool permissions, lifecycle events, and cancellation. Multi-agent collaboration
-remains intentionally reserved for Phase 2.
+tool permissions, lifecycle events, and cancellation. A bounded orchestrator now
+routes each request to one least-privilege Sales, Product, Support, Policy,
+Enterprise, or Commerce Operations specialist.
 
 ## Phase 1: available now
 
@@ -58,6 +59,7 @@ Phase 1 delivers an end-to-end application rather than an isolated AI demo:
 - A bounded single Support & Shopping Agent that combines tools with RAG
 - JEV judgment, evidence routing, policy enforcement, and verification
 - A reusable production agent harness with execution budgets and tool policies
+- Governed multi-agent routing across six least-privilege specialists
 - Docker Compose, health checks, migrations, logging, and automated tests
 
 ### Application flow
@@ -66,7 +68,8 @@ Phase 1 delivers an end-to-end application rather than an isolated AI demo:
 flowchart LR
     UI[React storefront and AI assistant]
     API[.NET 10 API]
-    AGENT[Support & Shopping Agent]
+    ORCH[NexaStore Orchestrator]
+    AGENTS[Sales Product Support Policy Enterprise Commerce Operations]
     HARNESS[Agent Harness]
     MCP[MCP tools and resources]
     RAG[Hybrid RAG]
@@ -74,8 +77,9 @@ flowchart LR
     LLM[OpenAI or Ollama]
 
     UI -->|REST + SSE| API
-    API --> AGENT
-    AGENT --> HARNESS
+    API --> ORCH
+    ORCH --> AGENTS
+    AGENTS --> HARNESS
     HARNESS --> LLM
     HARNESS --> MCP
     MCP --> RAG
@@ -194,12 +198,24 @@ See [JEV decision-layer documentation](docs/jev-decision-layer.md) for the archi
 
 See [agent harness documentation](docs/agent-harness.md) for the runtime architecture, policies, configuration, extension points, and demo workflow.
 
+## Module 12: governed multi-agent system
+
+- A deterministic NexaStore Orchestrator with a single bounded handoff
+- Sales, Product, Support, Policy, Enterprise, and Commerce Operations agents
+- Explicit specialist identities, responsibilities, prompts, and tool boundaries
+- Least-privilege tool intersection after MCP discovery
+- Typed handoff events rendered in the streaming React assistant
+- Shared agent harness, execution budgets, cancellation, JEV, and verification
+- Guarded cart writes and idempotent two-step order confirmation
+- No recursive delegation, peer-to-peer loops, or duplicated specialist answers
+
+See [multi-agent documentation](docs/multi-agent.md) for the routing policy, specialist capability matrix, handoff protocol, safeguards, and demo scenarios.
+
 ## Phase 2: coming next
 
 Phase 2 will evolve the validated single-agent system into a governed,
 observable, enterprise-ready multi-agent platform. Planned modules include:
 
-- **Multi-agent orchestration** — specialized Sales, Product, Support, Policy, and Enterprise agents with bounded responsibilities
 - **Memory and state** — short-term context, durable memory, state ownership, retention, and isolation
 - **Human-in-the-loop** — approval gates, escalation, resumable workflows, and safe handling of high-impact operations
 - **AG-UI experiences** — visible agent progress, tool execution, approvals, and richer interactive workflows

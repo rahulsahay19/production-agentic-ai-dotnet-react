@@ -14,6 +14,8 @@ public sealed class AssistantController(
     AiOptions options,
     SingleAgentOptions agentOptions,
     AgentHarnessOptions harnessOptions,
+    MultiAgentOptions multiAgentOptions,
+    NexaStoreAgentCatalog agentCatalog,
     JevOptions jevOptions,
     ILogger<AssistantController> logger) : ControllerBase
 {
@@ -26,25 +28,52 @@ public sealed class AssistantController(
         options.Enabled,
         options.Provider,
         options.SelectedProvider.Model,
-         ["chat", "prompt-styles", "streaming", "cancellation", "single-agent", "agent-harness", "run-context", "execution-budgets", "per-agent-tool-policy", "intent-routing", "bounded-tool-loop", "jev-governance", "evidence-verification", "policy-enforcement", "mcp", "mcp-tool-discovery", "product-tools", "inventory-tools", "hybrid-rag", "grounding-threshold", "citations", "markdown"],
+        ["chat", "prompt-styles", "streaming", "cancellation", "multi-agent", "orchestrator", "bounded-handoffs", "specialist-tool-policies", "agent-harness", "run-context", "execution-budgets", "per-agent-tool-policy", "intent-routing", "bounded-tool-loop", "jev-governance", "evidence-verification", "policy-enforcement", "mcp", "mcp-tool-discovery", "product-tools", "inventory-tools", "hybrid-rag", "grounding-threshold", "citations", "markdown"],
         AssistantResponseStyles.All));
 
     [HttpGet("agent")]
     [ProducesResponseType<AgentProfileDto>(StatusCodes.Status200OK)]
     public ActionResult<AgentProfileDto> GetAgentProfile() => Ok(new AgentProfileDto(
-        agentOptions.Name,
-        "Read-only customer support and shopping specialist",
-        "Model-driven observe-decide-act loop over allowlisted MCP tools",
+        multiAgentOptions.Enabled ? multiAgentOptions.OrchestratorName : agentOptions.Name,
+        multiAgentOptions.Enabled
+            ? "Deterministic coordinator for least-privilege specialist agents"
+            : "Read-only customer support and shopping specialist",
+        multiAgentOptions.Enabled
+            ? "Hub-and-spoke routing followed by one harness-controlled specialist run"
+            : "Model-driven observe-decide-act loop over allowlisted MCP tools",
         agentOptions.MaximumToolIterations,
         [
-            "Understand shopping and support needs",
-            "Retrieve current commerce and document evidence",
-            "Return one practical, grounded answer"
+            "Classify the customer's shopping or support intent",
+            "Select the narrowest qualified specialist",
+            "Return one consolidated, evidence-grounded answer"
         ],
         [
-            "No cart, order, customer, account, refund, or other mutations",
-            "No delegation to other agents",
-            "No unsupported NexaStore claims"
+            "At most one specialist handoff per request",
+            "No peer-to-peer or recursive agent delegation",
+            "No unsupported NexaStore claims or write operations"
+        ]));
+
+    [HttpGet("agents")]
+    [ProducesResponseType<MultiAgentProfileDto>(StatusCodes.Status200OK)]
+    public ActionResult<MultiAgentProfileDto> GetMultiAgentProfile() => Ok(new MultiAgentProfileDto(
+        multiAgentOptions.Enabled,
+        multiAgentOptions.OrchestratorName,
+        "Deterministic hub-and-spoke routing with one bounded specialist handoff",
+        multiAgentOptions.MaximumHandoffs,
+        agentCatalog.All
+            .OrderBy(entry => entry.Value.Name, StringComparer.Ordinal)
+            .Select(entry => new SpecialistAgentProfileDto(
+                entry.Key,
+                entry.Value.Name,
+                entry.Value.Role,
+                entry.Value.AllowedTools.Order(StringComparer.Ordinal).ToArray()))
+            .ToArray(),
+        [
+            "Exactly one specialist selected per request",
+            "Least-privilege tools per specialist",
+            "Shared harness budgets and cancellation",
+            "Shared JEV judgment and evidence verification",
+            "No recursive delegation or peer-to-peer agent loops"
         ]));
 
     [HttpGet("harness")]
@@ -55,7 +84,11 @@ public sealed class AssistantController(
         harnessOptions.MaximumRunDurationSeconds,
         harnessOptions.MaximumConversationMessages,
         agentOptions.MaximumToolIterations,
-        agentOptions.EffectiveAllowedTools,
+        agentCatalog.All.Values
+            .SelectMany(agent => agent.AllowedTools)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray(),
         [
             "Per-agent tool allowlisting",
             "Bounded run duration and conversation size",
@@ -111,6 +144,12 @@ public sealed class AssistantController(
                 request.ResponseStyle,
                 cancellationToken))
             {
+                if (update.Type == "handoff" && update.Handoff is not null)
+                {
+                    await WriteEventAsync("handoff", update.Handoff, cancellationToken);
+                    continue;
+                }
+
                 if (update.Type == "governance" && update.Decision is not null)
                 {
                     await WriteEventAsync("governance", update.Decision, cancellationToken);
