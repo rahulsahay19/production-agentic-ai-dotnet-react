@@ -305,6 +305,14 @@ both generated migration files and the updated model snapshot. Multiple
 checkouts must use the same migration files and migration ID; do not generate
 another migration for an already-created schema change.
 
+Module 12 includes the metadata-only
+`20261114195716_FixCartItemKeyGeneration` migration. It pairs with
+`CartItem.Id.ValueGeneratedNever()` so a new item added to a previously cleared
+cart is inserted instead of treated as a stale update. Apply it with the same
+`dotnet ef database update` command above, rebuild the API, and do not recreate
+the migration in a secondary checkout. See
+[the multi-agent persistence notes](docs/multi-agent.md#cart-persistence-and-ef-migration).
+
 - Storefront: `http://localhost:5173`
 - API and Swagger: `http://localhost:5175`
 - MCP Streamable HTTP endpoint: `http://localhost:5175/mcp`

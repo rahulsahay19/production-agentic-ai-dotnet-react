@@ -36,7 +36,7 @@ specialist still uses the LLM for the delegated task.
 | Specialist | Responsibility | Allowed tools |
 |---|---|---|
 | Sales | Requirements, recommendations, price, availability | Product search/details, categories, inventory, knowledge |
-| Product | Specifications, comparisons, compatibility, catalogue facts | Product search/details, categories, knowledge |
+| Product | Specifications, comparisons, compatibility, catalogue facts | Product search/details, categories, inventory, knowledge |
 | Support | Troubleshooting, setup, support guidance | Product search/details, knowledge |
 | Policy | Returns, warranty, shipping, cancellation, programs | Knowledge only |
 | Enterprise | Workstations, deployment, security, procurement | Product search/details, inventory, knowledge |
@@ -99,6 +99,51 @@ placement is a two-turn transaction: `prepare_order` returns an expiring code
 and exact totals; only a later explicit confirmation can call `place_order`.
 The confirmation record fingerprints the cart and makes code replay idempotent.
 Cancellation, refunds, and account mutation remain blocked.
+
+## Cart persistence and EF migration
+
+The Commerce Operations Agent exposed an EF Core key-generation edge case when
+an order cleared an existing cart and a later request added a new item to that
+same cart. `CartItem` creates its GUID in the domain constructor, but EF's
+default generated-key convention could interpret a newly discovered child with
+a non-default GUID as an existing row. EF then issued an `UPDATE` instead of an
+`INSERT`; zero affected rows produced `DbUpdateConcurrencyException`.
+
+`CartItemConfiguration` now explicitly declares that the application supplies
+the key:
+
+```csharp
+builder.HasKey(item => item.Id);
+builder.Property(item => item.Id).ValueGeneratedNever();
+```
+
+The committed migration is:
+
+```text
+20261114195716_FixCartItemKeyGeneration
+```
+
+Its `Up()` and `Down()` methods are intentionally empty. The PostgreSQL column
+does not change; the migration synchronizes EF model metadata and migration
+history. The runtime behavior changes when the API is rebuilt with the updated
+configuration. Do not generate another migration for this fix in a second
+checkout—copy or merge the committed migration files and model snapshot.
+
+With PostgreSQL/pgvector running, apply all committed migrations from the
+repository root:
+
+```powershell
+dotnet ef database update --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api --connection "Host=localhost;Port=5432;Database=nexastore;Username=nexastore;Password=NexaStore_Local_2026!"
+```
+
+Docker Compose applies it automatically because the API container sets
+`Database__ApplyMigrationsOnStartup=true`. The Visual Studio profile keeps that
+setting disabled, so use the command above before running the API locally.
+
+AI cart mutations also execute in a fresh dependency-injection scope, retry one
+optimistic-concurrency conflict, and deduplicate identical parallel
+`add_to_cart` calls within one agent request. These runtime safeguards complement
+the key-generation correction; they do not replace it.
 
 ## Configuration
 

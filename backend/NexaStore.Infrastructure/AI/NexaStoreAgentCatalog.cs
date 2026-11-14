@@ -45,7 +45,7 @@ public sealed class NexaStoreAgentCatalog
                 data from general technical explanation.
                 """,
                 "search_products", "get_product_details", "list_product_categories",
-                "search_knowledge_base"),
+                "check_inventory", "search_knowledge_base"),
             [NexaStoreAgentIds.Support] = Create(
                 "NexaStore Support Agent",
                 "Troubleshooting, setup, and support-document guidance",

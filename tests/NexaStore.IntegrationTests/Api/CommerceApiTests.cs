@@ -186,7 +186,7 @@ public sealed class CommerceApiTests(NexaStoreApiFactory factory) : IClassFixtur
 
         Assert.NotNull(profile);
         Assert.True(profile.Enabled);
-        Assert.Equal(300, profile.MaximumRunDurationSeconds);
+        Assert.Equal(120, profile.MaximumRunDurationSeconds);
         Assert.Equal(20, profile.MaximumConversationMessages);
         Assert.Equal(5, profile.MaximumToolIterations);
         Assert.Contains("search_products", profile.AllowedTools);
@@ -320,6 +320,52 @@ public sealed class CommerceApiTests(NexaStoreApiFactory factory) : IClassFixtur
         Assert.True(replay.Success);
         Assert.True(replay.IdempotentReplay);
         Assert.Equal(placed.OrderId, replay.OrderId);
+    }
+
+    [Fact]
+    public async Task CommerceAgentTools_DuplicateParallelAddExecutesOnlyOncePerAgentRun()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var tools = scope.ServiceProvider.GetRequiredService<NexaStoreAiTools>();
+        var product = (await tools.SearchProductsAsync(
+            keyword: "NexaGPU A6000",
+            cancellationToken: CancellationToken.None)).Items.Single();
+        var before = await tools.GetCartAsync(CancellationToken.None);
+        var originalQuantity = before.Cart?.Items
+            .SingleOrDefault(item => item.ProductId == product.ProductId)?.Quantity ?? 0;
+
+        try
+        {
+            var calls = await Task.WhenAll(
+                tools.AddToCartAsync(product.ProductId, 1, CancellationToken.None),
+                tools.AddToCartAsync(product.ProductId, 1, CancellationToken.None));
+            Assert.All(
+                calls,
+                result => Assert.True(result.Success, result.Error));
+
+            var after = await tools.GetCartAsync(CancellationToken.None);
+            var resultingQuantity = after.Cart!.Items
+                .Single(item => item.ProductId == product.ProductId).Quantity;
+
+            Assert.Equal(originalQuantity + 1, resultingQuantity);
+        }
+        finally
+        {
+            var current = await tools.GetCartAsync(CancellationToken.None);
+            var currentQuantity = current.Cart?.Items
+                .SingleOrDefault(item => item.ProductId == product.ProductId)?.Quantity ?? 0;
+            if (originalQuantity == 0 && currentQuantity > 0)
+            {
+                await tools.RemoveCartItemAsync(product.ProductId, CancellationToken.None);
+            }
+            else if (originalQuantity > 0 && currentQuantity != originalQuantity)
+            {
+                await tools.UpdateCartItemAsync(
+                    product.ProductId,
+                    originalQuantity,
+                    CancellationToken.None);
+            }
+        }
     }
 
     [Fact]

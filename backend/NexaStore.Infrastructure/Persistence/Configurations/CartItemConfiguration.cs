@@ -10,6 +10,7 @@ internal sealed class CartItemConfiguration : IEntityTypeConfiguration<CartItem>
     {
         builder.ToTable("cart_items");
         builder.HasKey(item => item.Id);
+        builder.Property(item => item.Id).ValueGeneratedNever();
         builder.Property(item => item.Sku).HasMaxLength(64).IsRequired();
         builder.Property(item => item.ProductName).HasMaxLength(200).IsRequired();
         builder.Property(item => item.UnitPrice).HasPrecision(18, 2);

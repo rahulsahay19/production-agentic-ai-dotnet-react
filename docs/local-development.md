@@ -70,6 +70,40 @@ Do not create a new migration unless the EF model intentionally changed. If the
 database was already initialized by Docker Compose, this command simply confirms
 that all committed migrations are applied.
 
+### Cart-item key-generation migration
+
+Module 12 includes the committed metadata migration:
+
+```text
+20261114195716_FixCartItemKeyGeneration
+```
+
+It accompanies this mapping in
+`backend/NexaStore.Infrastructure/Persistence/Configurations/CartItemConfiguration.cs`:
+
+```csharp
+builder.Property(item => item.Id).ValueGeneratedNever();
+```
+
+The mapping tells EF Core that `CartItem` GUIDs are created by the application.
+Without it, adding a new item to an existing cart that had previously been
+cleared during checkout could be interpreted as an update to a nonexistent row,
+resulting in `DbUpdateConcurrencyException`.
+
+The migration contains empty `Up()` and `Down()` methods because no PostgreSQL
+column changes are required. It records the updated model metadata and keeps all
+checkouts on the same migration history. Run the standard `database update`
+command above; do not run `migrations add` again in the Udemy checkout.
+
+If the command reports:
+
+```text
+No migrations were applied. The database is already up to date.
+```
+
+the migration history is current. Rebuild and restart the API because the
+effective runtime fix is compiled into `CartItemConfiguration`.
+
 ## 4. Run the API in Visual Studio
 
 Select `NexaStore.Api` as the startup project and run the `api` profile. Verify:

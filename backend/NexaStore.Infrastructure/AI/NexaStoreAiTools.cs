@@ -1,6 +1,9 @@
-﻿using System.ComponentModel;
+﻿using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NexaStore.Application.Abstractions;
 using NexaStore.Application.Catalog;
@@ -22,8 +25,12 @@ public sealed class NexaStoreAiTools(
     CommerceAgentOptions commerceAgentOptions,
     OrderConfirmationStore confirmations,
     AiToolActivityTracker activityTracker,
+    IServiceScopeFactory scopeFactory,
     ILogger<NexaStoreAiTools> logger)
 {
+    private readonly ConcurrentDictionary<(Guid ProductId, int Quantity), Lazy<Task<CartToolResult>>>
+        _addToCartOperations = new();
+
     public IList<AITool> CreateAll() =>
     [
         AIFunctionFactory.Create(
@@ -239,26 +246,47 @@ public sealed class NexaStoreAiTools(
     }
 
     [Description("Add an explicitly requested product to the configured demo customer's cart.")]
-    public async Task<CartToolResult> AddToCartAsync(
+    public Task<CartToolResult> AddToCartAsync(
         [Description("Product ID returned by search_products.")] Guid productId,
         [Description("Explicitly requested quantity from 1 through 20.")] int quantity,
         CancellationToken cancellationToken = default)
     {
         if (quantity is < 1 or > 20)
         {
-            return new CartToolResult(false, null, "Quantity must be between 1 and 20.");
+            return Task.FromResult(
+                new CartToolResult(false, null, "Quantity must be between 1 and 20."));
         }
 
+        // Function-calling models may emit the same non-idempotent tool call more
+        // than once in a single run. NexaStoreAiTools is request-scoped, so caching
+        // this operation prevents a duplicate invocation from adding the quantity
+        // twice or racing the first database update.
+        return _addToCartOperations.GetOrAdd(
+            (productId, quantity),
+            _ => new Lazy<Task<CartToolResult>>(
+                () => AddToCartCoreAsync(productId, quantity, cancellationToken),
+                LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+    }
+
+    private async Task<CartToolResult> AddToCartCoreAsync(
+        Guid productId,
+        int quantity,
+        CancellationToken cancellationToken)
+    {
         try
         {
-            var cart = await carts.AddItemAsync(
-                commerceAgentOptions.CustomerId,
-                new AddCartItemRequest(productId, quantity),
+            var cart = await ExecuteCartMutationAsync(
+                service => service.AddItemAsync(
+                    commerceAgentOptions.CustomerId,
+                    new AddCartItemRequest(productId, quantity),
+                    cancellationToken),
                 cancellationToken);
             activityTracker.Record("add_to_cart", "Added the requested product to the customer cart");
             return new CartToolResult(true, cart, null);
         }
-        catch (Exception exception) when (exception is NotFoundException or ApplicationValidationException)
+        catch (Exception exception) when (exception is NotFoundException
+                                          or ApplicationValidationException
+                                          or DbUpdateConcurrencyException)
         {
             return new CartToolResult(false, null, exception.Message);
         }
@@ -277,15 +305,19 @@ public sealed class NexaStoreAiTools(
 
         try
         {
-            var cart = await carts.UpdateItemAsync(
-                commerceAgentOptions.CustomerId,
-                productId,
-                new UpdateCartItemRequest(quantity),
+            var cart = await ExecuteCartMutationAsync(
+                service => service.UpdateItemAsync(
+                    commerceAgentOptions.CustomerId,
+                    productId,
+                    new UpdateCartItemRequest(quantity),
+                    cancellationToken),
                 cancellationToken);
             activityTracker.Record("update_cart_item", "Updated the customer cart quantity");
             return new CartToolResult(true, cart, null);
         }
-        catch (Exception exception) when (exception is NotFoundException or ApplicationValidationException)
+        catch (Exception exception) when (exception is NotFoundException
+                                          or ApplicationValidationException
+                                          or DbUpdateConcurrencyException)
         {
             return new CartToolResult(false, null, exception.Message);
         }
@@ -298,12 +330,24 @@ public sealed class NexaStoreAiTools(
     {
         try
         {
-            await carts.RemoveItemAsync(commerceAgentOptions.CustomerId, productId, cancellationToken);
-            var cart = await carts.GetCartAsync(commerceAgentOptions.CustomerId, cancellationToken);
+            var cart = await ExecuteCartMutationAsync(
+                async service =>
+                {
+                    await service.RemoveItemAsync(
+                        commerceAgentOptions.CustomerId,
+                        productId,
+                        cancellationToken);
+                    return await service.GetCartAsync(
+                        commerceAgentOptions.CustomerId,
+                        cancellationToken);
+                },
+                cancellationToken);
             activityTracker.Record("remove_cart_item", "Removed the requested product from the customer cart");
             return new CartToolResult(true, cart, null);
         }
-        catch (Exception exception) when (exception is NotFoundException or ApplicationValidationException)
+        catch (Exception exception) when (exception is NotFoundException
+                                          or ApplicationValidationException
+                                          or DbUpdateConcurrencyException)
         {
             return new CartToolResult(false, null, exception.Message);
         }
@@ -410,6 +454,29 @@ public sealed class NexaStoreAiTools(
 
     private static string CreateCartFingerprint(CartDto cart) =>
         $"{cart.Currency}:{cart.Subtotal}:{string.Join('|', cart.Items.OrderBy(item => item.ProductId).Select(item => $"{item.ProductId:N}:{item.Quantity}:{item.UnitPrice}"))}";
+
+    private async Task<T> ExecuteCartMutationAsync<T>(
+        Func<ICartService, Task<T>> operation,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var scopedCartService = scope.ServiceProvider.GetRequiredService<ICartService>();
+            try
+            {
+                return await operation(scopedCartService);
+            }
+            catch (DbUpdateConcurrencyException) when (attempt == 1)
+            {
+                logger.LogWarning(
+                    "Cart changed during an AI tool operation. Retrying with a fresh database context");
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+        }
+
+        throw new InvalidOperationException("The cart mutation retry loop completed unexpectedly.");
+    }
 
     private static string? Normalize(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
