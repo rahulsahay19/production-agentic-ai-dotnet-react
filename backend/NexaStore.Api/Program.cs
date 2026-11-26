@@ -35,7 +35,8 @@ var harnessOptions = builder.Configuration.GetSection(AgentHarnessOptions.Sectio
 var multiAgentOptions = builder.Configuration.GetSection(MultiAgentOptions.SectionName).Get<MultiAgentOptions>() ?? new();
 var commerceAgentOptions = builder.Configuration.GetSection(CommerceAgentOptions.SectionName).Get<CommerceAgentOptions>() ?? new();
 var jevOptions = builder.Configuration.GetSection(JevOptions.SectionName).Get<JevOptions>() ?? new();
-builder.Services.AddAi(aiOptions, agentOptions, harnessOptions, multiAgentOptions, commerceAgentOptions, jevOptions);
+var memoryOptions = builder.Configuration.GetSection(MemoryOptions.SectionName).Get<MemoryOptions>() ?? new();
+builder.Services.AddAi(aiOptions, agentOptions, harnessOptions, multiAgentOptions, commerceAgentOptions, jevOptions, memoryOptions);
 var knowledgeOptions = builder.Configuration.GetSection(KnowledgeOptions.SectionName).Get<KnowledgeOptions>() ?? new();
 builder.Services.AddKnowledge(knowledgeOptions, aiOptions);
 var mcpOptions = builder.Configuration.GetSection(McpOptions.SectionName).Get<McpOptions>() ?? new();

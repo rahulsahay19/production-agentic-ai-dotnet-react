@@ -55,6 +55,41 @@ GET {{NexaStore.Api_HostAddress}}/api/products
 Accept: application/json
 
 ###
+GET {{NexaStore.Api_HostAddress}}/api/assistant/conversations
+Accept: application/json
+
+### Start a server-owned conversation (read conversationId from the started SSE event)
+POST {{NexaStore.Api_HostAddress}}/api/assistant/chat/stream
+Content-Type: application/json
+Accept: text/event-stream
+
+{
+  "messages": [
+    {
+      "role": "user",
+      "content": "Recommend an available laptop for local LLM development."
+    }
+  ],
+  "responseStyle": "balanced"
+}
+
+### Resume with only the latest user turn
+POST {{NexaStore.Api_HostAddress}}/api/assistant/chat/stream
+Content-Type: application/json
+Accept: text/event-stream
+
+{
+  "conversationId": "00000000-0000-0000-0000-000000000000",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Compare it with a cheaper option."
+    }
+  ],
+  "responseStyle": "balanced"
+}
+
+###
 
 GET {{NexaStore.Api_HostAddress}}/api/products/search?ramMin=64&vramMin=16&aiReady=true
 Accept: application/json

@@ -5,6 +5,8 @@ import type {
   AssistantResponseStyle,
   AssistantStatus,
   AssistantStreamEvent,
+  ConversationDetail,
+  ConversationSummary,
 } from "./types";
 
 export async function getAssistantStatus() {
@@ -17,6 +19,7 @@ export async function streamAssistantResponse(
   responseStyle: AssistantResponseStyle,
   onEvent: (event: AssistantStreamEvent) => void,
   signal: AbortSignal,
+  conversationId?: string,
 ) {
   const baseUrl = env.apiBaseUrl.replace(/\/$/, "");
   const response = await fetch(`${baseUrl}/api/assistant/chat/stream`, {
@@ -28,8 +31,11 @@ export async function streamAssistantResponse(
     body: JSON.stringify({
       messages: messages
         .filter(({ content }) => content.trim().length > 0)
+        .filter(({ role }) => role === "user")
+        .slice(-1)
         .map(({ role, content }) => ({ role, content: content.trim() })),
       responseStyle,
+      conversationId,
     }),
     signal,
   });
@@ -73,4 +79,18 @@ export async function streamAssistantResponse(
 
     if (done) break;
   }
+}
+
+export async function getConversation(id: string) {
+  const response = await http.get<ConversationDetail>(`/api/assistant/conversations/${id}`);
+  return response.data;
+}
+
+export async function getConversations() {
+  const response = await http.get<ConversationSummary[]>("/api/assistant/conversations");
+  return response.data;
+}
+
+export async function deleteConversation(id: string) {
+  await http.delete(`/api/assistant/conversations/${id}`);
 }

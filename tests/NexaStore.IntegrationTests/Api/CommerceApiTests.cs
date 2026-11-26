@@ -1,22 +1,56 @@
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.AI;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
-using ModelContextProtocol.Client;
-using NexaStore.Application.AI;
-using NexaStore.Application.Cart;
-using NexaStore.Application.Catalog;
-using NexaStore.Infrastructure.AI;
-using OpenAI.Responses;
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using NexaStore.Application.Cart;
+using NexaStore.Application.Catalog;
+using NexaStore.Application.AI;
+using Microsoft.Extensions.DependencyInjection;
+using NexaStore.Infrastructure.AI;
+using Microsoft.Extensions.AI;
+using OpenAI.Responses;
+using Microsoft.Extensions.Logging.Abstractions;
+using ModelContextProtocol.Client;
 using System.Text.Json;
-using static NexaStore.Infrastructure.AI.JevDecisionService;
+using System.Text.RegularExpressions;
+using NexaStore.Infrastructure.Persistence;
 
 namespace NexaStore.IntegrationTests.Api;
 
 public sealed class CommerceApiTests(NexaStoreApiFactory factory) : IClassFixture<NexaStoreApiFactory>
 {
+    [Fact]
+    public async Task AssistantMemory_PersistsAndResumesServerOwnedConversation()
+    {
+        var client = factory.CreateClient();
+        var first = await client.PostAsJsonAsync("/api/assistant/chat/stream", new
+        {
+            messages = new[] { new { role = "user", content = "Recommend a laptop." } },
+            responseStyle = "balanced"
+        });
+        var firstStream = await first.Content.ReadAsStringAsync();
+        var match = Regex.Match(firstStream, "\\\"conversationId\\\":\\\"(?<id>[0-9a-f-]+)\\\"");
+        Assert.True(match.Success);
+        var conversationId = Guid.Parse(match.Groups["id"].Value);
+
+        var second = await client.PostAsJsonAsync("/api/assistant/chat/stream", new
+        {
+            conversationId,
+            messages = new[] { new { role = "user", content = "Compare it with a cheaper option." } },
+            responseStyle = "balanced"
+        });
+        second.EnsureSuccessStatusCode();
+
+        var detail = await client.GetFromJsonAsync<ConversationDetailDto>($"/api/assistant/conversations/{conversationId}");
+        Assert.NotNull(detail);
+        Assert.Equal(4, detail.Messages.Count);
+        Assert.Equal("Recommend a laptop.", detail.Messages[0].Content);
+        Assert.Equal("Compare it with a cheaper option.", detail.Messages[2].Content);
+
+        var deleted = await client.DeleteAsync($"/api/assistant/conversations/{conversationId}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+    }
+
     [Fact]
     public async Task McpServer_DiscoversAllowlistedToolsAndInvokesProductSearch()
     {
@@ -311,6 +345,10 @@ public sealed class CommerceApiTests(NexaStoreApiFactory factory) : IClassFixtur
         Assert.True(preview.Success);
         Assert.NotNull(preview.ConfirmationCode);
         Assert.True(preview.TotalAmount > preview.Subtotal);
+        var db = scope.ServiceProvider.GetRequiredService<NexaStoreDbContext>();
+        var workflow = await db.AgentWorkflowStates.AsNoTracking().SingleAsync();
+        Assert.Equal(64, workflow.ConfirmationHash.Length);
+        Assert.DoesNotContain(preview.ConfirmationCode!, workflow.Payload, StringComparison.OrdinalIgnoreCase);
 
         var placed = await tools.PlaceOrderAsync(preview.ConfirmationCode!, CancellationToken.None);
         var replay = await tools.PlaceOrderAsync(preview.ConfirmationCode!, CancellationToken.None);

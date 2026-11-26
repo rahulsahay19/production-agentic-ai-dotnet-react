@@ -1,8 +1,8 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using System.Text.Json;
+using System.Text;
+using Microsoft.AspNetCore.Mvc;
 using NexaStore.Application.AI;
 using NexaStore.Infrastructure.AI;
-using System.Text.Json;
-using static NexaStore.Infrastructure.AI.JevDecisionService;
 
 namespace NexaStore.Api.Controllers;
 
@@ -17,6 +17,9 @@ public sealed class AssistantController(
     MultiAgentOptions multiAgentOptions,
     NexaStoreAgentCatalog agentCatalog,
     JevOptions jevOptions,
+    MemoryOptions memoryOptions,
+    CommerceAgentOptions commerceAgentOptions,
+    ConversationMemoryService memory,
     ILogger<AssistantController> logger) : ControllerBase
 {
     private static readonly JsonSerializerOptions SseJsonOptions =
@@ -28,7 +31,7 @@ public sealed class AssistantController(
         options.Enabled,
         options.Provider,
         options.SelectedProvider.Model,
-        ["chat", "prompt-styles", "streaming", "cancellation", "multi-agent", "orchestrator", "bounded-handoffs", "specialist-tool-policies", "agent-harness", "run-context", "execution-budgets", "per-agent-tool-policy", "intent-routing", "bounded-tool-loop", "jev-governance", "evidence-verification", "policy-enforcement", "mcp", "mcp-tool-discovery", "product-tools", "inventory-tools", "hybrid-rag", "grounding-threshold", "citations", "markdown"],
+        ["chat", "prompt-styles", "streaming", "cancellation", "durable-memory", "server-owned-history", "conversation-resume", "multi-agent", "orchestrator", "bounded-handoffs", "specialist-tool-policies", "agent-harness", "run-context", "execution-budgets", "per-agent-tool-policy", "intent-routing", "bounded-tool-loop", "jev-governance", "evidence-verification", "policy-enforcement", "mcp", "mcp-tool-discovery", "product-tools", "inventory-tools", "hybrid-rag", "grounding-threshold", "citations", "markdown"],
         AssistantResponseStyles.All));
 
     [HttpGet("agent")]
@@ -123,6 +126,21 @@ public sealed class AssistantController(
         var requestId = HttpContext.TraceIdentifier;
         var startedAt = TimeProvider.System.GetTimestamp();
         var sequence = 0;
+        var persistedConversationId = request.ConversationId;
+        IReadOnlyList<AssistantMessageDto> trustedMessages = request.Messages;
+        if (memoryOptions.Enabled)
+        {
+            var userMessage = request.Messages.Last(message =>
+                string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase)).Content;
+            var turn = await memory.BeginTurnAsync(
+                request.ConversationId,
+                commerceAgentOptions.CustomerId,
+                userMessage,
+                cancellationToken);
+            persistedConversationId = turn.Conversation.Id;
+            trustedMessages = turn.Context;
+        }
+        var responseText = new StringBuilder();
 
         Response.StatusCode = StatusCodes.Status200OK;
         Response.ContentType = "text/event-stream";
@@ -134,13 +152,14 @@ public sealed class AssistantController(
             await WriteEventAsync("started", new
             {
                 requestId,
+                conversationId = persistedConversationId,
                 agent = agentOptions.Name,
                 model = options.SelectedProvider.Model,
                 responseStyle = request.ResponseStyle
             }, cancellationToken);
 
             await foreach (var update in assistant.StreamResponseAsync(
-                request.Messages,
+                trustedMessages,
                 request.ResponseStyle,
                 cancellationToken))
             {
@@ -174,6 +193,7 @@ public sealed class AssistantController(
 
                 if (!string.IsNullOrEmpty(update.Content))
                 {
+                    responseText.Append(update.Content);
                     await WriteEventAsync(
                         "delta",
                         new { sequence = sequence++, content = update.Content },
@@ -181,9 +201,15 @@ public sealed class AssistantController(
                 }
             }
 
+            if (memoryOptions.Enabled && persistedConversationId is Guid conversationId && responseText.Length > 0)
+            {
+                await memory.CompleteTurnAsync(conversationId, responseText.ToString(), cancellationToken);
+            }
+
             await WriteEventAsync("done", new
             {
                 requestId,
+                conversationId = persistedConversationId,
                 chunks = sequence,
                 elapsedMs = (long)TimeProvider.System.GetElapsedTime(startedAt).TotalMilliseconds
             }, cancellationToken);
@@ -201,6 +227,21 @@ public sealed class AssistantController(
                 CancellationToken.None);
         }
     }
+
+    [HttpGet("conversations")]
+    public async Task<ActionResult<IReadOnlyList<ConversationSummaryDto>>> GetConversations(CancellationToken cancellationToken) =>
+        Ok(await memory.ListAsync(commerceAgentOptions.CustomerId, cancellationToken));
+
+    [HttpGet("conversations/{id:guid}")]
+    public async Task<ActionResult<ConversationDetailDto>> GetConversation(Guid id, CancellationToken cancellationToken)
+    {
+        var conversation = await memory.GetAsync(id, commerceAgentOptions.CustomerId, cancellationToken);
+        return conversation is null ? NotFound() : Ok(conversation);
+    }
+
+    [HttpDelete("conversations/{id:guid}")]
+    public async Task<IActionResult> DeleteConversation(Guid id, CancellationToken cancellationToken) =>
+        await memory.DeleteAsync(id, commerceAgentOptions.CustomerId, cancellationToken) ? NoContent() : NotFound();
 
     private async Task WriteEventAsync(string eventName, object payload, CancellationToken cancellationToken)
     {

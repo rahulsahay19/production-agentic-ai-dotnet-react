@@ -4,10 +4,13 @@ import type { ReactElement } from "react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantPanel } from "./AssistantPanel";
-import { getAssistantStatus, streamAssistantResponse } from "./api";
+import { deleteConversation, getAssistantStatus, getConversation, getConversations, streamAssistantResponse } from "./api";
 
 vi.mock("./api", () => ({
   getAssistantStatus: vi.fn(),
+  getConversation: vi.fn(),
+  getConversations: vi.fn(),
+  deleteConversation: vi.fn(),
   streamAssistantResponse: vi.fn(),
 }));
 
@@ -23,6 +26,10 @@ function renderWithQueryClient(ui: ReactElement) {
 describe("AssistantPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    vi.mocked(getConversations).mockResolvedValue([]);
+    vi.mocked(getConversation).mockRejectedValue(new Error("not loaded"));
+    vi.mocked(deleteConversation).mockResolvedValue(undefined);
     vi.mocked(streamAssistantResponse).mockResolvedValue(undefined);
     vi.mocked(getAssistantStatus).mockResolvedValue({
       enabled: true,

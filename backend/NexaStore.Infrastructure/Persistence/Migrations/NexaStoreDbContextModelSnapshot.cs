@@ -50,7 +50,6 @@ namespace NexaStore.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("NexaStore.Domain.Cart.CartItem", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("CartId")
@@ -525,6 +524,124 @@ namespace NexaStore.Infrastructure.Persistence.Migrations
                     b.ToTable("order_items", (string)null);
                 });
 
+            modelBuilder.Entity("NexaStore.Infrastructure.AI.AgentConversation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("CustomerId", "UpdatedAt");
+
+                    b.ToTable("agent_conversation", (string)null);
+                });
+
+            modelBuilder.Entity("NexaStore.Infrastructure.AI.AgentConversationSummary", b =>
+                {
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(6000)
+                        .HasColumnType("character varying(6000)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("ConversationId");
+
+                    b.ToTable("agent_conversation_summaries", (string)null);
+                });
+
+            modelBuilder.Entity("NexaStore.Infrastructure.AI.AgentMemoryMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(16000)
+                        .HasColumnType("character varying(16000)");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversationId", "CreatedAt");
+
+                    b.ToTable("agent_messages", (string)null);
+                });
+
+            modelBuilder.Entity("NexaStore.Infrastructure.AI.AgentWorkflowState", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CartFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("ConfirmationHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConfirmationHash")
+                        .IsUnique();
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("agent_workflow_states", (string)null);
+                });
+
             modelBuilder.Entity("NexaStore.Infrastructure.Knowledge.KnowledgeChunk", b =>
                 {
                     b.Property<Guid>("Id")
@@ -945,6 +1062,24 @@ namespace NexaStore.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("NexaStore.Infrastructure.AI.AgentConversationSummary", b =>
+                {
+                    b.HasOne("NexaStore.Infrastructure.AI.AgentConversation", null)
+                        .WithOne("Summary")
+                        .HasForeignKey("NexaStore.Infrastructure.AI.AgentConversationSummary", "ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NexaStore.Infrastructure.AI.AgentMemoryMessage", b =>
+                {
+                    b.HasOne("NexaStore.Infrastructure.AI.AgentConversation", null)
+                        .WithMany("Messages")
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("NexaStore.Infrastructure.Knowledge.KnowledgeChunk", b =>
                 {
                     b.HasOne("NexaStore.Infrastructure.Knowledge.KnowledgeDocument", "Document")
@@ -973,6 +1108,13 @@ namespace NexaStore.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("NexaStore.Domain.Orders.Order", b =>
                 {
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("NexaStore.Infrastructure.AI.AgentConversation", b =>
+                {
+                    b.Navigation("Messages");
+
+                    b.Navigation("Summary");
                 });
 
             modelBuilder.Entity("NexaStore.Infrastructure.Knowledge.KnowledgeDocument", b =>

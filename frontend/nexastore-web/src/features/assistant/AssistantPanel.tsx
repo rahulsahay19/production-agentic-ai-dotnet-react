@@ -16,11 +16,12 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { cartKey } from "@/features/cart/queries";
-import { getAssistantStatus, streamAssistantResponse } from "./api";
+import { deleteConversation, getAssistantStatus, getConversation, getConversations, streamAssistantResponse } from "./api";
 import type {
   AssistantMessage,
   AssistantResponseStyle,
   AssistantStatus,
+  ConversationSummary,
 } from "./types";
 import { MarkdownMessage } from "./MarkdownMessage";
 
@@ -37,6 +38,7 @@ const welcome: AssistantMessage = {
   content:
     "Hi, I’m Nexa AI. I coordinate specialist agents for product discovery, support, policy, enterprise guidance, demo-cart changes, and explicitly confirmed orders.",
 };
+const conversationStorageKey = "nexastore.assistant.conversationId";
 
 const responseStyles: { value: AssistantResponseStyle; label: string }[] = [
   { value: "concise", label: "Concise" },
@@ -57,6 +59,10 @@ export function AssistantPanel({
   const [responseStyle, setResponseStyle] =
     useState<AssistantResponseStyle>("balanced");
   const [streaming, setStreaming] = useState(false);
+  const [conversationId, setConversationId] = useState<string | undefined>(() =>
+    localStorage.getItem(conversationStorageKey) ?? undefined,
+  );
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [elapsedMs, setElapsedMs] = useState<number>();
   const [error, setError] = useState<string>();
   const queryClient = useQueryClient();
@@ -67,6 +73,30 @@ export function AssistantPanel({
     if (!open || status) return;
     getAssistantStatus().then(setStatus).catch(() => setStatus(undefined));
   }, [open, status]);
+
+  useEffect(() => {
+    if (!open) return;
+    getConversations().then(setConversations).catch(() => setConversations([]));
+  }, [open, conversationId, streaming]);
+
+  useEffect(() => {
+    if (!open || !conversationId || messages.length > 1) return;
+    getConversation(conversationId)
+      .then((conversation) => {
+        setMessages([
+          welcome,
+          ...conversation.messages.map((message) => ({
+            id: crypto.randomUUID(),
+            role: message.role,
+            content: message.content,
+          })),
+        ]);
+      })
+      .catch(() => {
+        localStorage.removeItem(conversationStorageKey);
+        setConversationId(undefined);
+      });
+  }, [open, conversationId, messages.length]);
 
   useEffect(() => {
     if (typeof endRef.current?.scrollIntoView === "function") {
@@ -120,6 +150,10 @@ export function AssistantPanel({
               ),
             );
           }
+          if (event.type === "started" && event.conversationId) {
+            setConversationId(event.conversationId);
+            localStorage.setItem(conversationStorageKey, event.conversationId);
+          }
           if (event.type === "tool") {
             if (["add_to_cart", "update_cart_item", "remove_cart_item", "place_order"].includes(event.name)) {
               void queryClient.invalidateQueries({ queryKey: cartKey });
@@ -169,6 +203,7 @@ export function AssistantPanel({
           if (event.type === "error") setError(event.message);
         },
         controller.signal,
+        conversationId,
       );
     } catch (requestError) {
       if (!controller.signal.aborted) {
@@ -216,6 +251,9 @@ export function AssistantPanel({
           <button
             onClick={() => {
               abortRef.current?.abort();
+              if (conversationId) void deleteConversation(conversationId).catch(() => undefined);
+              localStorage.removeItem(conversationStorageKey);
+              setConversationId(undefined);
               setMessages([welcome]);
               setError(undefined);
               setElapsedMs(undefined);
@@ -234,6 +272,28 @@ export function AssistantPanel({
             <X size={19} />
           </button>
         </header>
+
+        {conversations.length > 0 && (
+          <div className="border-b border-white/8 px-5 py-2">
+            <select
+              aria-label="Saved conversations"
+              value={conversationId ?? ""}
+              onChange={(event) => {
+                const id = event.target.value || undefined;
+                setConversationId(id);
+                setMessages([welcome]);
+                if (id) localStorage.setItem(conversationStorageKey, id);
+                else localStorage.removeItem(conversationStorageKey);
+              }}
+              className="w-full rounded-lg border border-white/10 bg-ink-900 px-3 py-2 text-xs text-slate-300"
+            >
+              <option value="">New conversation</option>
+              {conversations.map((conversation) => (
+                <option key={conversation.id} value={conversation.id}>{conversation.title}</option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-6">
           {messages.map((message) => (

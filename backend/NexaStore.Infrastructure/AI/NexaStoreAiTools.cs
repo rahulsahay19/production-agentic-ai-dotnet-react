@@ -382,11 +382,12 @@ public sealed class NexaStoreAiTools(
             ? 0m
             : commerceOptions.StandardShippingAmount;
         var tax = decimal.Round(cart.Subtotal * commerceOptions.TaxRate, 2, MidpointRounding.AwayFromZero);
-        var confirmation = confirmations.Create(
+        var confirmation = await confirmations.CreateAsync(
             commerceAgentOptions.CustomerId,
             address,
             address,
-            CreateCartFingerprint(cart));
+            CreateCartFingerprint(cart),
+            cancellationToken);
         activityTracker.Record("prepare_order", "Prepared checkout totals and an order confirmation code");
         return new OrderPreviewToolResult(
             true,
@@ -406,9 +407,10 @@ public sealed class NexaStoreAiTools(
         string confirmationCode,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(confirmationCode)
-            || !confirmations.TryGet(confirmationCode, out var confirmation)
-            || confirmation.CustomerId != commerceAgentOptions.CustomerId)
+        var confirmation = string.IsNullOrWhiteSpace(confirmationCode)
+            ? null
+            : await confirmations.FindAsync(confirmationCode, cancellationToken);
+        if (confirmation is null || confirmation.CustomerId != commerceAgentOptions.CustomerId)
         {
             return OrderPlacementToolResult.Failed("The order confirmation code is invalid or expired. Prepare the order again.");
         }
@@ -439,6 +441,7 @@ public sealed class NexaStoreAiTools(
                     confirmation.BillingAddress),
                 cancellationToken);
             confirmation.OrderId = order.Id;
+            await confirmations.CompleteAsync(confirmation.StateId, order.Id, cancellationToken);
             activityTracker.Record("place_order", "Placed the explicitly confirmed customer order");
             return OrderPlacementToolResult.From(order, false);
         }

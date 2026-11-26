@@ -5,6 +5,7 @@ using NexaStore.Domain.Catalog;
 using NexaStore.Domain.Customers;
 using NexaStore.Domain.Inventory;
 using NexaStore.Domain.Orders;
+using NexaStore.Infrastructure.AI;
 using NexaStore.Infrastructure.Knowledge;
 
 namespace NexaStore.Infrastructure.Persistence;
@@ -21,6 +22,10 @@ public sealed class NexaStoreDbContext(DbContextOptions<NexaStoreDbContext> opti
     public DbSet<InventoryItem> Inventory => Set<InventoryItem>();
     public DbSet<KnowledgeDocument> KnowledgeDocuments => Set<KnowledgeDocument>();
     public DbSet<KnowledgeChunk> KnowledgeChunks => Set<KnowledgeChunk>();
+    public DbSet<AgentConversation> AgentConversations => Set<AgentConversation>();
+    public DbSet<AgentMemoryMessage> AgentMessages => Set<AgentMemoryMessage>();
+    public DbSet<AgentWorkflowState> AgentWorkflowStates => Set<AgentWorkflowState>();
+    public DbSet<AgentConversationSummary> AgentConversationSummaries => Set<AgentConversationSummary>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

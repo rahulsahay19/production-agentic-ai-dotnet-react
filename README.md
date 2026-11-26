@@ -211,12 +211,24 @@ See [agent harness documentation](docs/agent-harness.md) for the runtime archite
 
 See [multi-agent documentation](docs/multi-agent.md) for the routing policy, specialist capability matrix, handoff protocol, safeguards, and demo scenarios.
 
+## Module 13: durable memory and workflow state
+
+- PostgreSQL-owned conversations instead of browser-owned chat history
+- Conversation resume after refresh through a stable conversation ID
+- Bounded recent-message context and deterministic untrusted summaries
+- Customer-scoped list, read, and delete conversation APIs
+- Persistent checkout workflow state that survives API restarts
+- SHA-256 confirmation-code storage, expiration, cart fingerprints, and idempotent order replay
+- Fresh JEV judgment and specialist permissions on every remembered turn
+
+See [memory and state documentation](docs/memory-state.md) for the schema,
+migration command, API contract, safety boundaries, and demo workflow.
+
 ## Phase 2: coming next
 
-Phase 2 will evolve the validated single-agent system into a governed,
-observable, enterprise-ready multi-agent platform. Planned modules include:
+The remaining Phase 2 modules continue evolving the governed multi-agent
+platform toward production. Planned modules include:
 
-- **Memory and state** — short-term context, durable memory, state ownership, retention, and isolation
 - **Human-in-the-loop** — approval gates, escalation, resumable workflows, and safe handling of high-impact operations
 - **AG-UI experiences** — visible agent progress, tool execution, approvals, and richer interactive workflows
 - **Security and safety** — identity, authorization, prompt-injection defence, content safety, secrets, and audit trails

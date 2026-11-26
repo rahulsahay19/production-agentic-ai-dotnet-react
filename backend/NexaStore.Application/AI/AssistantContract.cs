@@ -1,8 +1,10 @@
 ﻿namespace NexaStore.Application.AI
 {
     public sealed record AssistantMessageDto(string Role, string Content);
-    public sealed record AssistantChatRequest(IReadOnlyList<AssistantMessageDto> Messages,
-        string ResponseStyle = AssistantResponseStyles.Balanced);
+    public sealed record AssistantChatRequest(
+        IReadOnlyList<AssistantMessageDto> Messages,
+        string ResponseStyle = AssistantResponseStyles.Balanced,
+        Guid? ConversationId = null);
 
     public static class AssistantResponseStyles
     {

@@ -44,10 +44,19 @@ export type AssistantStatus = {
   responseStyles: AssistantResponseStyle[];
 };
 
+export type ConversationDetail = {
+  id: string;
+  title: string;
+  messages: { role: AssistantRole; content: string }[];
+  updatedAt: string;
+};
+export type ConversationSummary = { id: string; title: string; updatedAt: string };
+
 export type AssistantStreamEvent =
   | {
       type: "started";
       requestId: string;
+      conversationId?: string;
       model: string;
       responseStyle: AssistantResponseStyle;
     }
@@ -56,5 +65,5 @@ export type AssistantStreamEvent =
   | ({ type: "handoff" } & AgentHandoff)
   | ({ type: "governance" } & JevDecision)
   | ({ type: "verification" } & JevVerification)
-  | { type: "done"; requestId: string; chunks: number; elapsedMs: number }
+  | { type: "done"; requestId: string; conversationId?: string; chunks: number; elapsedMs: number }
   | { type: "error"; message: string };

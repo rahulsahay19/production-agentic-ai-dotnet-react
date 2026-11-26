@@ -104,6 +104,75 @@ No migrations were applied. The database is already up to date.
 the migration history is current. Rebuild and restart the API because the
 effective runtime fix is compiled into `CartItemConfiguration`.
 
+Module 13 adds `20261119055252_AddAgentMemoryAndWorkflowState`, which creates
+the conversation, message, summary, and durable checkout-state tables. The same
+`dotnet ef database update` command applies it. Unlike the earlier metadata-only
+cart migration, this migration changes the PostgreSQL schema and must be applied
+before using conversation resume or restart-safe order confirmation.
+
+### If `database update` reports pending model changes
+
+Do not suppress `PendingModelChangesWarning`. It means the model compiled from
+the current checkout does not match `NexaStoreDbContextModelSnapshot.cs`.
+
+From the repository root, confirm the mismatch:
+
+```powershell
+dotnet ef migrations has-pending-model-changes --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api
+```
+
+If it reports pending changes, first check whether the committed Module 13
+migration exists:
+
+```powershell
+Get-ChildItem backend\NexaStore.Infrastructure\Persistence\Migrations\*AddAgentMemoryAndWorkflowState*
+```
+
+For a secondary checkout such as `C:\Rahul\ML\Udemy\agent+net`, the preferred
+fix is to copy or merge these authoritative files from the source checkout:
+
+```text
+20261119055252_AddAgentMemoryAndWorkflowState.cs
+20261119055252_AddAgentMemoryAndWorkflowState.Designer.cs
+NexaStoreDbContextModelSnapshot.cs
+```
+
+The entity, configuration, migration, designer, and snapshot files must come
+from the same revision. Do not copy only the migration class or only the model
+snapshot.
+
+Run `has-pending-model-changes` again. The expected result is:
+
+```text
+No changes have been made to the model since the last migration.
+```
+
+If the checkout intentionally contains additional model changes that are not in
+the authoritative branch, create a follow-up migration rather than reusing an
+existing migration name:
+
+```powershell
+dotnet ef migrations add SyncAgentMemoryAndWorkflowState --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api
+```
+
+Inspect the generated migration before applying it. It should contain only the
+expected memory/state differences and must not drop existing commerce,
+knowledge-base, or pgvector tables. Then apply it:
+
+```powershell
+dotnet ef database update --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api --connection "Host=localhost;Port=5432;Database=nexastore;Username=nexastore;Password=NexaStore_Local_2026!"
+```
+
+Finally, verify once more:
+
+```powershell
+dotnet ef migrations has-pending-model-changes --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api
+```
+
+Do not use `ConfigureWarnings` to ignore this warning. Suppression can allow the
+application model and database schema to drift apart while hiding the actual
+migration problem.
+
 ## 4. Run the API in Visual Studio
 
 Select `NexaStore.Api` as the startup project and run the `api` profile. Verify:

@@ -28,7 +28,8 @@ public static class DependencyInjection
         AgentHarnessOptions harnessOptions,
         MultiAgentOptions multiAgentOptions,
         CommerceAgentOptions commerceAgentOptions,
-        JevOptions jevOptions)
+        JevOptions jevOptions,
+        MemoryOptions memoryOptions)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(harnessOptions);
@@ -36,19 +37,23 @@ public static class DependencyInjection
         ArgumentNullException.ThrowIfNull(multiAgentOptions);
         ArgumentNullException.ThrowIfNull(commerceAgentOptions);
         ArgumentNullException.ThrowIfNull(jevOptions);
+        ArgumentNullException.ThrowIfNull(memoryOptions);
         options.Validate();
         agentOptions.Validate();
         harnessOptions.Validate();
         jevOptions.Validate();
+        memoryOptions.Validate();
         services.AddSingleton(options);
         services.AddSingleton(agentOptions);
         services.AddSingleton(harnessOptions);
         services.AddSingleton(multiAgentOptions);
         services.AddSingleton(commerceAgentOptions);
         services.AddSingleton(jevOptions);
+        services.AddSingleton(memoryOptions);
+        services.AddScoped<ConversationMemoryService>();
         services.AddSingleton<NexaStoreAgentCatalog>();
         services.AddSingleton<IAgentRouter, NexaStoreAgentRouter>();
-        services.AddSingleton<OrderConfirmationStore>();
+        services.AddScoped<OrderConfirmationStore>();
 
         if (!options.Enabled)
         {
