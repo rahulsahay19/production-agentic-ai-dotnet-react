@@ -12,9 +12,20 @@ Set the connection string outside source control:
 $env:ConnectionStrings__NexaStore = "Host=localhost;Port=5432;Database=nexastore;Username=nexastore;Password=NexaStore_Local_2026!"
 ```
 
-Development startup applies EF Core migrations and idempotent seed data. For
-other environments, apply migrations as a deployment step or explicitly set
-`Database__ApplyMigrationsOnStartup=true`.
+The Docker API profile can apply committed EF Core migrations and idempotent seed
+data when `Database__ApplyMigrationsOnStartup=true`. The Visual Studio profile
+keeps automatic migration application disabled. Neither profile generates
+migration source files.
+
+After an intentional EF model change, create the migration first:
+
+```powershell
+dotnet ef migrations add <MigrationName> --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api
+```
+
+Inspect and commit the generated migration, designer, and model snapshot. Apply
+them separately with `dotnet ef database update`; see the
+[local development guide](local-development.md).
 
 ## Run with .NET
 
@@ -49,9 +60,9 @@ in the `nexastore-postgres` named volume. See the
 ```powershell
 dotnet build NexaStore.sln
 dotnet test NexaStore.sln
-dotnet tool run dotnet-ef migrations has-pending-model-changes `
-  --project backend/NexaStore.Infrastructure/NexaStore.Infrastructure.csproj `
-  --startup-project backend/NexaStore.Infrastructure/NexaStore.Infrastructure.csproj
+dotnet ef migrations has-pending-model-changes `
+  --project backend/NexaStore.Infrastructure `
+  --startup-project backend/NexaStore.Api
 ```
 
 Order creation and cancellation run within resilient database transactions.

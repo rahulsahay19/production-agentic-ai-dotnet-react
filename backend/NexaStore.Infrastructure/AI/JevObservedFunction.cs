@@ -43,7 +43,7 @@ namespace NexaStore.Infrastructure.AI
                 ["update_cart_item"] = "Updated the customer cart quantity",
                 ["remove_cart_item"] = "Removed the requested product from the customer cart",
                 ["prepare_order"] = "Prepared checkout totals and confirmation",
-                ["place_order"] = "Placed the explicitly confirmed customer order"
+                ["place_order"] = "Submitted the explicitly confirmed order for human approval"
             };
 
         public static string Get(string toolName) =>

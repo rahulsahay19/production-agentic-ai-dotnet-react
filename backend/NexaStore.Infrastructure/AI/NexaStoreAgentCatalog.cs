@@ -87,7 +87,9 @@ public sealed class NexaStoreAgentCatalog
                 cart writes only when explicitly requested. Before placing an order,
                 always call prepare_order, show its exact totals and confirmation code,
                 and ask the user to confirm that code. Call place_order only when the
-                latest user message explicitly confirms the same code. Never cancel an
+                latest user message explicitly confirms the same code. This submits a
+                human approval request; never claim the order was placed until the
+                approval result says executed. Never cancel an
                 order, process a refund, or change customer/account data.
                 """,
                 "search_products", "get_product_details", "check_inventory", "get_cart",

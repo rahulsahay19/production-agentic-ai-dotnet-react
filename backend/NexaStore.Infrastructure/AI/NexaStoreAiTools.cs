@@ -6,6 +6,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NexaStore.Application.Abstractions;
+using NexaStore.Application.AI;
 using NexaStore.Application.Catalog;
 using NexaStore.Application.Common;
 using NexaStore.Application.Configuration;
@@ -24,6 +25,7 @@ public sealed class NexaStoreAiTools(
     CommerceOptions commerceOptions,
     CommerceAgentOptions commerceAgentOptions,
     OrderConfirmationStore confirmations,
+    HumanApprovalService approvals,
     AiToolActivityTracker activityTracker,
     IServiceScopeFactory scopeFactory,
     ILogger<NexaStoreAiTools> logger)
@@ -77,7 +79,7 @@ public sealed class NexaStoreAiTools(
         AIFunctionFactory.Create(
             (Func<string, CancellationToken, Task<OrderPlacementToolResult>>)PlaceOrderAsync,
             name: "place_order",
-            description: "Place the prepared order only with the exact unexpired confirmation code explicitly confirmed by the user.")
+            description: "Submit the prepared order for mandatory human approval using the exact unexpired confirmation code explicitly confirmed by the user. This does not execute the order.")
     ];
 
     [Description("Search the live NexaStore product catalog using optional purchasing requirements.")]
@@ -402,7 +404,7 @@ public sealed class NexaStoreAiTools(
             null);
     }
 
-    [Description("Place a previously prepared order using the exact confirmation code explicitly confirmed by the user.")]
+    [Description("Submit a previously prepared order for mandatory human approval using the exact confirmation code explicitly confirmed by the user.")]
     public async Task<OrderPlacementToolResult> PlaceOrderAsync(
         string confirmationCode,
         CancellationToken cancellationToken = default)
@@ -415,44 +417,23 @@ public sealed class NexaStoreAiTools(
             return OrderPlacementToolResult.Failed("The order confirmation code is invalid or expired. Prepare the order again.");
         }
 
-        await confirmation.Gate.WaitAsync(cancellationToken);
-        try
+        if (confirmation.OrderId is Guid existingOrderId)
         {
-            if (confirmation.OrderId is Guid existingOrderId)
-            {
-                var existing = await orders.GetOrderAsync(existingOrderId, cancellationToken);
-                return OrderPlacementToolResult.From(existing, true);
-            }
+            var existing = await orders.GetOrderAsync(existingOrderId, cancellationToken);
+            return OrderPlacementToolResult.From(existing, true);
+        }
 
-            var cart = await carts.GetCartAsync(commerceAgentOptions.CustomerId, cancellationToken);
-            if (!string.Equals(
-                    confirmation.CartFingerprint,
-                    CreateCartFingerprint(cart),
-                    StringComparison.Ordinal))
-            {
-                return OrderPlacementToolResult.Failed(
-                    "The cart changed after the preview. Prepare and confirm a new order summary.");
-            }
+        var cart = await carts.GetCartAsync(commerceAgentOptions.CustomerId, cancellationToken);
+        if (!string.Equals(confirmation.CartFingerprint, CreateCartFingerprint(cart), StringComparison.Ordinal))
+        {
+            return OrderPlacementToolResult.Failed(
+                "The cart changed after the preview. Prepare and confirm a new order summary.");
+        }
 
-            var order = await orders.CreateOrderAsync(
-                new CreateOrderRequest(
-                    commerceAgentOptions.CustomerId,
-                    confirmation.ShippingAddress,
-                    confirmation.BillingAddress),
-                cancellationToken);
-            confirmation.OrderId = order.Id;
-            await confirmations.CompleteAsync(confirmation.StateId, order.Id, cancellationToken);
-            activityTracker.Record("place_order", "Placed the explicitly confirmed customer order");
-            return OrderPlacementToolResult.From(order, false);
-        }
-        catch (Exception exception) when (exception is NotFoundException or ApplicationValidationException)
-        {
-            return OrderPlacementToolResult.Failed(exception.Message);
-        }
-        finally
-        {
-            confirmation.Gate.Release();
-        }
+        var approval = await approvals.RequestOrderApprovalAsync(confirmation, cart, cancellationToken);
+        activityTracker.Record("place_order", "Submitted the confirmed order for human approval");
+        activityTracker.RecordApproval(approval);
+        return OrderPlacementToolResult.PendingApproval(approval);
     }
 
     private static string CreateCartFingerprint(CartDto cart) =>
@@ -569,6 +550,9 @@ public sealed record OrderPreviewToolResult(
 public sealed record OrderPlacementToolResult(
     bool Success,
     bool IdempotentReplay,
+    bool ApprovalRequired,
+    Guid? ApprovalId,
+    string? ApprovalStatus,
     Guid? OrderId,
     string? OrderNumber,
     decimal TotalAmount,
@@ -579,7 +563,7 @@ public sealed record OrderPlacementToolResult(
     public static OrderPlacementToolResult From(OrderDto order, bool replay) =>
         new(
             true,
-            replay,
+            replay, false, null, null,
             order.Id,
             order.OrderNumber,
             order.TotalAmount,
@@ -587,6 +571,9 @@ public sealed record OrderPlacementToolResult(
             order.OrderStatus.ToString(),
             null);
 
+    public static OrderPlacementToolResult PendingApproval(HumanApprovalDto approval) =>
+        new(false, false, true, approval.Id, approval.Status, null, null, 0m, "INR", null, null);
+
     public static OrderPlacementToolResult Failed(string error) =>
-        new(false, false, null, null, 0m, "INR", null, error);
+        new(false, false, false, null, null, null, null, 0m, "INR", null, error);
 }

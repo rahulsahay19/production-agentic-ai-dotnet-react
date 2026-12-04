@@ -15,7 +15,6 @@ using System.ClientModel.Primitives;
 using NexaStore.Application.Knowledge;
 using NexaStore.Infrastructure.Knowledge;
 using NexaStore.Infrastructure.Mcp;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace NexaStore.Infrastructure;
 
@@ -32,8 +31,8 @@ public static class DependencyInjection
         MemoryOptions memoryOptions)
     {
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(harnessOptions);
         ArgumentNullException.ThrowIfNull(agentOptions);
+        ArgumentNullException.ThrowIfNull(harnessOptions);
         ArgumentNullException.ThrowIfNull(multiAgentOptions);
         ArgumentNullException.ThrowIfNull(commerceAgentOptions);
         ArgumentNullException.ThrowIfNull(jevOptions);
@@ -41,6 +40,8 @@ public static class DependencyInjection
         options.Validate();
         agentOptions.Validate();
         harnessOptions.Validate();
+        multiAgentOptions.Validate();
+        commerceAgentOptions.Validate();
         jevOptions.Validate();
         memoryOptions.Validate();
         services.AddSingleton(options);
@@ -108,12 +109,13 @@ public static class DependencyInjection
                 .Build();
         });
         services.AddScoped<AiToolActivityTracker>();
+        services.AddScoped<HumanApprovalService>();
         services.AddScoped<JevRunContext>();
         services.AddSingleton<IJevDecisionService, JevDecisionService>();
         services.AddScoped<IAgentRunObserver, LoggingAgentRunObserver>();
         services.AddScoped<IAgentHarness, NexaStoreAgentHarness>();
         services.AddScoped<NexaStoreAiTools>();
-        if(multiAgentOptions.Enabled)
+        if (multiAgentOptions.Enabled)
         {
             services.AddScoped<INexaAssistantService, NexaStoreMultiAgentOrchestrator>();
         }
@@ -121,7 +123,6 @@ public static class DependencyInjection
         {
             services.AddScoped<INexaAssistantService, NexaStoreSupportShoppingAgent>();
         }
-        
         return services;
     }
 

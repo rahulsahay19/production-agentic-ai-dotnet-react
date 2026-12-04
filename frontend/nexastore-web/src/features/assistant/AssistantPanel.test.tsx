@@ -4,13 +4,15 @@ import type { ReactElement } from "react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantPanel } from "./AssistantPanel";
-import { deleteConversation, getAssistantStatus, getConversation, getConversations, streamAssistantResponse } from "./api";
+import { decideApproval, deleteConversation, getApprovals, getAssistantStatus, getConversation, getConversations, streamAssistantResponse } from "./api";
 
 vi.mock("./api", () => ({
   getAssistantStatus: vi.fn(),
   getConversation: vi.fn(),
   getConversations: vi.fn(),
   deleteConversation: vi.fn(),
+  decideApproval: vi.fn(),
+  getApprovals: vi.fn(),
   streamAssistantResponse: vi.fn(),
 }));
 
@@ -30,6 +32,12 @@ describe("AssistantPanel", () => {
     vi.mocked(getConversations).mockResolvedValue([]);
     vi.mocked(getConversation).mockRejectedValue(new Error("not loaded"));
     vi.mocked(deleteConversation).mockResolvedValue(undefined);
+    vi.mocked(getApprovals).mockResolvedValue([]);
+    vi.mocked(decideApproval).mockResolvedValue({
+      id: "approval-1", action: "place-order", risk: "high", status: "executed",
+      summary: "Place one laptop.", expiresAt: "2026-11-27T18:00:00Z",
+      orderId: "order-1", orderNumber: "NX-1001",
+    });
     vi.mocked(streamAssistantResponse).mockResolvedValue(undefined);
     vi.mocked(getAssistantStatus).mockResolvedValue({
       enabled: true,
@@ -161,6 +169,22 @@ describe("AssistantPanel", () => {
 
     expect(await screen.findByRole("heading", { name: "Policy summary", level: 3 })).toBeInTheDocument();
     expect(screen.getByText("14 days").tagName).toBe("STRONG");
+  });
+
+  it("renders and approves a human approval request", async () => {
+    vi.mocked(streamAssistantResponse).mockImplementation(async (_messages, _style, onEvent) => {
+      onEvent({ type: "approval", id: "approval-1", action: "place-order", risk: "high",
+        status: "pending", summary: "Place one laptop.", expiresAt: "2026-11-27T18:00:00Z" });
+      onEvent({ type: "done", requestId: "approval-test", chunks: 0, elapsedMs: 20 });
+    });
+    const user = userEvent.setup();
+    renderWithQueryClient(<AssistantPanel open onClose={() => undefined} />);
+
+    await user.click(screen.getByRole("button", { name: "Add one NexaBook AI Studio 16 to my cart." }));
+    await user.click(await screen.findByRole("button", { name: "Approve order" }));
+
+    expect(decideApproval).toHaveBeenCalledWith("approval-1", "approve");
+    expect(await screen.findByText("Order NX-1001 was placed.")).toBeInTheDocument();
   });
 
   it("removes a failed empty response before retrying", async () => {

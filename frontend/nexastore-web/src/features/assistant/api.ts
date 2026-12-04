@@ -7,6 +7,7 @@ import type {
   AssistantStreamEvent,
   ConversationDetail,
   ConversationSummary,
+  HumanApproval,
 } from "./types";
 
 export async function getAssistantStatus() {
@@ -73,6 +74,7 @@ export async function streamAssistantResponse(
       if (type === "handoff") onEvent({ type, ...payload });
       if (type === "governance") onEvent({ type, ...payload });
       if (type === "verification") onEvent({ type, ...payload });
+      if (type === "approval") onEvent({ type, ...payload });
       if (type === "done") onEvent({ type, ...payload });
       if (type === "error") onEvent({ type, message: payload.message });
     }
@@ -93,4 +95,17 @@ export async function getConversations() {
 
 export async function deleteConversation(id: string) {
   await http.delete(`/api/assistant/conversations/${id}`);
+}
+
+export async function decideApproval(id: string, decision: "approve" | "reject", reason?: string) {
+  const response = await http.post<HumanApproval>(`/api/assistant/approvals/${id}/${decision}`, {
+    actor: "demo-human-operator",
+    reason,
+  });
+  return response.data;
+}
+
+export async function getApprovals() {
+  const response = await http.get<HumanApproval[]>("/api/assistant/approvals");
+  return response.data;
 }

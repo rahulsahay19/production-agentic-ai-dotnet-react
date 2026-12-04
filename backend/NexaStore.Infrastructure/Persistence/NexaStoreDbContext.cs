@@ -26,6 +26,7 @@ public sealed class NexaStoreDbContext(DbContextOptions<NexaStoreDbContext> opti
     public DbSet<AgentMemoryMessage> AgentMessages => Set<AgentMemoryMessage>();
     public DbSet<AgentWorkflowState> AgentWorkflowStates => Set<AgentWorkflowState>();
     public DbSet<AgentConversationSummary> AgentConversationSummaries => Set<AgentConversationSummary>();
+    public DbSet<HumanApprovalRequest> HumanApprovalRequests => Set<HumanApprovalRequest>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -57,18 +57,44 @@ Never use `http://localhost:8080/mcp` when the API runs in Visual Studio. Port
 `8080` is the API container's internal port and is only appropriate inside that
 container.
 
-## 3. Apply migrations on a fresh database
+## 3. Create and apply EF Core migrations
 
 The Visual Studio profile intentionally does not apply migrations at startup.
-For a new PostgreSQL volume, run:
+Migration creation and database application are separate operations.
+
+### Course-author workflow: the model changed
+
+While recording a module that adds or changes EF entities/configuration, first
+generate the migration from the repository root:
 
 ```powershell
+dotnet ef migrations add <MigrationName> --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api
+```
+
+Inspect the generated `Up()` and `Down()` methods. Commit these three artifacts
+together:
+
+```text
+<timestamp>_<MigrationName>.cs
+<timestamp>_<MigrationName>.Designer.cs
+NexaStoreDbContextModelSnapshot.cs
+```
+
+Then start PostgreSQL and apply the migration:
+
+```powershell
+docker compose up -d postgres
 dotnet ef database update --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api --connection "Host=localhost;Port=5432;Database=nexastore;Username=nexastore;Password=NexaStore_Local_2026!"
 ```
 
-Do not create a new migration unless the EF model intentionally changed. If the
-database was already initialized by Docker Compose, this command simply confirms
-that all committed migrations are applied.
+### Student or secondary-checkout workflow: migration already exists
+
+After cloning, copying, or merging completed module code, do not run
+`migrations add` for that same change. Run only `database update`; it applies all
+committed migrations that are absent from `__EFMigrationsHistory`. If Docker
+Compose already initialized the database, it simply reports that the database is
+up to date. Docker may apply committed migrations, but never creates migration
+source files.
 
 ### Cart-item key-generation migration
 
@@ -90,10 +116,18 @@ Without it, adding a new item to an existing cart that had previously been
 cleared during checkout could be interpreted as an update to a nonexistent row,
 resulting in `DbUpdateConcurrencyException`.
 
-The migration contains empty `Up()` and `Down()` methods because no PostgreSQL
+During the original Module 12 implementation, create it with:
+
+```powershell
+dotnet ef migrations add FixCartItemKeyGeneration --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api
+```
+
+The generated migration contains empty `Up()` and `Down()` methods because no PostgreSQL
 column changes are required. It records the updated model metadata and keeps all
 checkouts on the same migration history. Run the standard `database update`
-command above; do not run `migrations add` again in the Udemy checkout.
+command above. If the Udemy checkout starts before the migration files are
+created, record `migrations add` there. If those files were already copied or
+merged into it, do not generate them a second time.
 
 If the command reports:
 
@@ -109,6 +143,27 @@ the conversation, message, summary, and durable checkout-state tables. The same
 `dotnet ef database update` command applies it. Unlike the earlier metadata-only
 cart migration, this migration changes the PostgreSQL schema and must be applied
 before using conversation resume or restart-safe order confirmation.
+
+The original Module 13 recording creates it before applying it:
+
+```powershell
+dotnet ef migrations add AddAgentMemoryAndWorkflowState --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api
+```
+
+Module 14 adds `20261127120307_AddHumanApprovalWorkflow`, which creates
+`human_approval_requests` for durable pending, approved, rejected, expired,
+failed, and executed decisions. Apply it with the same `database update` command
+above before testing the approval card. If EF reports pending model changes,
+confirm that the migration `.cs`, `.Designer.cs`, and updated
+`NexaStoreDbContextModelSnapshot.cs` are synchronized. Generate the migration in
+the Udemy checkout when recording the model change; do not generate it there if
+the completed migration files were already copied or merged from branch 14.
+
+The original Module 14 recording creates it before applying it:
+
+```powershell
+dotnet ef migrations add AddHumanApprovalWorkflow --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api
+```
 
 ### If `database update` reports pending model changes
 

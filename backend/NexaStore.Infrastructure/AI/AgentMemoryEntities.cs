@@ -68,4 +68,68 @@
         public void Complete(Guid orderId) => OrderId = orderId;
     }
 
+    public sealed class HumanApprovalRequest
+    {
+        private HumanApprovalRequest() { }
+        public HumanApprovalRequest(Guid customerId, Guid workflowStateId, string action, string summary,
+            DateTimeOffset createdAt, DateTimeOffset expiresAt)
+        {
+            Id = Guid.NewGuid(); CustomerId = customerId; WorkflowStateId = workflowStateId;
+            Action = action; Summary = summary; Status = HumanApprovalStatuses.Pending;
+            CreatedAt = createdAt; ExpiresAt = expiresAt;
+        }
+        public Guid Id { get; private set; }
+        public Guid CustomerId { get; private set; }
+        public Guid WorkflowStateId { get; private set; }
+        public string Action { get; private set; } = string.Empty;
+        public string Summary { get; private set; } = string.Empty;
+        public string Status { get; private set; } = string.Empty;
+        public DateTimeOffset CreatedAt { get; private set; }
+        public DateTimeOffset ExpiresAt { get; private set; }
+        public DateTimeOffset? DecidedAt { get; private set; }
+        public string? DecidedBy { get; private set; }
+        public string? DecisionReason { get; private set; }
+        public Guid? OrderId { get; private set; }
+        public string? Error { get; private set; }
+        public void Approve(string actor, string? reason, DateTimeOffset now)
+        { 
+            Status = HumanApprovalStatuses.Approved;
+            DecidedBy = actor;
+            DecisionReason = reason;
+            DecidedAt = now;
+        }
+        public void Reject(string actor, string? reason, DateTimeOffset now)
+        { 
+            Status = HumanApprovalStatuses.Rejected;
+            DecidedBy = actor;
+            DecisionReason = reason;
+            DecidedAt = now;
+        }
+        public void Complete(Guid orderId) 
+        { 
+            Status = HumanApprovalStatuses.Executed;
+            OrderId = orderId;
+        }
+        public void Fail(string error) 
+        {
+            Status = HumanApprovalStatuses.Failed;
+            Error = error;
+        }
+        public void Expire(DateTimeOffset now) 
+        { 
+            Status = HumanApprovalStatuses.Expired;
+            DecidedAt = now;
+        }
+    }
+
+    public static class HumanApprovalStatuses
+    {
+        public const string Pending = "pending";
+        public const string Approved = "approved";
+        public const string Rejected = "rejected";
+        public const string Executed = "executed";
+        public const string Failed = "failed";
+        public const string Expired = "expired";
+    }
+
 }

@@ -56,6 +56,12 @@ namespace NexaStore.Infrastructure.AI
             await db.SaveChangesAsync(cancellationToken);
         }
 
+        public async Task<PendingOrderConfirmation?> FindByStateIdAsync(Guid stateId, CancellationToken cancellationToken)
+        {
+            var state = await db.AgentWorkflowStates.SingleOrDefaultAsync(x => x.Id == stateId, cancellationToken);
+            return state is null ? null : ToPending(state, string.Empty);
+        }
+
         private static PendingOrderConfirmation ToPending(AgentWorkflowState state, string code)
         {
             var payload = JsonSerializer.Deserialize<AddressPayload>(state.Payload)!;

@@ -7,6 +7,7 @@ import {
   Send,
   ShieldAlert,
   ShieldCheck,
+  UserCheck,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -16,7 +17,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { cartKey } from "@/features/cart/queries";
-import { deleteConversation, getAssistantStatus, getConversation, getConversations, streamAssistantResponse } from "./api";
+import { decideApproval, deleteConversation, getApprovals, getAssistantStatus, getConversation, getConversations, streamAssistantResponse } from "./api";
 import type {
   AssistantMessage,
   AssistantResponseStyle,
@@ -65,6 +66,7 @@ export function AssistantPanel({
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [elapsedMs, setElapsedMs] = useState<number>();
   const [error, setError] = useState<string>();
+  const [decidingApproval, setDecidingApproval] = useState<string>();
   const queryClient = useQueryClient();
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -80,23 +82,36 @@ export function AssistantPanel({
   }, [open, conversationId, streaming]);
 
   useEffect(() => {
-    if (!open || !conversationId || messages.length > 1) return;
+    if (!open) return;
+    getApprovals().then((approvals) => {
+      const pending = approvals.filter((approval) => approval.status === "pending");
+      if (pending.length === 0) return;
+      setMessages((current) => {
+        const known = new Set(current.flatMap((message) => message.approval ? [message.approval.id] : []));
+        return [...current, ...pending.filter((approval) => !known.has(approval.id)).map((approval) => ({
+          id: `approval-${approval.id}`, role: "assistant" as const, content: "", approval,
+        }))];
+      });
+    }).catch(() => undefined);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !conversationId || messages.some((message) => message.id !== "welcome" && !message.approval)) return;
     getConversation(conversationId)
       .then((conversation) => {
-        setMessages([
+        setMessages((current) => [
           welcome,
           ...conversation.messages.map((message) => ({
-            id: crypto.randomUUID(),
-            role: message.role,
-            content: message.content,
+            id: crypto.randomUUID(), role: message.role, content: message.content,
           })),
+          ...current.filter((message) => message.approval),
         ]);
       })
       .catch(() => {
         localStorage.removeItem(conversationStorageKey);
         setConversationId(undefined);
       });
-  }, [open, conversationId, messages.length]);
+  }, [open, conversationId, messages]);
 
   useEffect(() => {
     if (typeof endRef.current?.scrollIntoView === "function") {
@@ -199,6 +214,10 @@ export function AssistantPanel({
               ),
             );
           }
+          if (event.type === "approval") {
+            setMessages((current) => current.map((message) =>
+              message.id === assistantId ? { ...message, approval: event } : message));
+          }
           if (event.type === "done") setElapsedMs(event.elapsedMs);
           if (event.type === "error") setError(event.message);
         },
@@ -216,7 +235,7 @@ export function AssistantPanel({
     } finally {
       setMessages((current) =>
         current.filter(
-          (message) => message.id !== assistantId || message.content.trim().length > 0,
+          (message) => message.id !== assistantId || message.content.trim().length > 0 || !!message.approval,
         ),
       );
       setStreaming(false);
@@ -342,6 +361,42 @@ export function AssistantPanel({
                   >
                     {message.verification.passed ? <ShieldCheck size={12} /> : <ShieldAlert size={12} />}
                     {message.verification.passed ? "Evidence verified" : "Evidence incomplete"}
+                  </div>
+                )}
+                {message.approval && (
+                  <div className="mb-3 rounded-xl border border-amber-300/25 bg-amber-300/7 p-3">
+                    <div className="mb-1 flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                      <UserCheck size={13} /> Human approval · {message.approval.risk} risk
+                    </div>
+                    <p className="text-xs leading-5 text-slate-300">{message.approval.summary}</p>
+                    <p className="mt-1 text-[10px] uppercase text-slate-500">Status: {message.approval.status}</p>
+                    {message.approval.orderNumber && <p className="mt-1 text-xs text-lime-200">Order {message.approval.orderNumber} was placed.</p>}
+                    {message.approval.error && <p className="mt-1 text-xs text-rose-200">{message.approval.error}</p>}
+                    {message.approval.status === "pending" && (
+                      <div className="mt-3 flex gap-2">
+                        <button type="button" disabled={decidingApproval === message.approval.id}
+                          onClick={async () => {
+                            setDecidingApproval(message.approval!.id); setError(undefined);
+                            try {
+                              const approval = await decideApproval(message.approval!.id, "approve");
+                              setMessages((current) => current.map((entry) => entry.id === message.id ? { ...entry, approval } : entry));
+                              await queryClient.invalidateQueries({ queryKey: cartKey });
+                            } catch (approvalError) { setError(approvalError instanceof Error ? approvalError.message : "Approval failed."); }
+                            finally { setDecidingApproval(undefined); }
+                          }}
+                          className="rounded-lg bg-lime-300 px-3 py-1.5 text-[10px] font-black uppercase text-ink-950 disabled:opacity-50">Approve order</button>
+                        <button type="button" disabled={decidingApproval === message.approval.id}
+                          onClick={async () => {
+                            setDecidingApproval(message.approval!.id); setError(undefined);
+                            try {
+                              const approval = await decideApproval(message.approval!.id, "reject", "Rejected by the human operator");
+                              setMessages((current) => current.map((entry) => entry.id === message.id ? { ...entry, approval } : entry));
+                            } catch (approvalError) { setError(approvalError instanceof Error ? approvalError.message : "Rejection failed."); }
+                            finally { setDecidingApproval(undefined); }
+                          }}
+                          className="rounded-lg border border-rose-300/30 px-3 py-1.5 text-[10px] font-black uppercase text-rose-200 disabled:opacity-50">Reject</button>
+                      </div>
+                    )}
                   </div>
                 )}
                 {message.content ? (

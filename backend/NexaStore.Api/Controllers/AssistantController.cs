@@ -20,6 +20,7 @@ public sealed class AssistantController(
     MemoryOptions memoryOptions,
     CommerceAgentOptions commerceAgentOptions,
     ConversationMemoryService memory,
+    HumanApprovalService approvals,
     ILogger<AssistantController> logger) : ControllerBase
 {
     private static readonly JsonSerializerOptions SseJsonOptions =
@@ -31,7 +32,7 @@ public sealed class AssistantController(
         options.Enabled,
         options.Provider,
         options.SelectedProvider.Model,
-        ["chat", "prompt-styles", "streaming", "cancellation", "durable-memory", "server-owned-history", "conversation-resume", "multi-agent", "orchestrator", "bounded-handoffs", "specialist-tool-policies", "agent-harness", "run-context", "execution-budgets", "per-agent-tool-policy", "intent-routing", "bounded-tool-loop", "jev-governance", "evidence-verification", "policy-enforcement", "mcp", "mcp-tool-discovery", "product-tools", "inventory-tools", "hybrid-rag", "grounding-threshold", "citations", "markdown"],
+        ["chat", "prompt-styles", "streaming", "cancellation", "durable-memory", "server-owned-history", "conversation-resume", "human-approval", "pause-resume", "approval-audit", "multi-agent", "orchestrator", "bounded-handoffs", "specialist-tool-policies", "agent-harness", "run-context", "execution-budgets", "per-agent-tool-policy", "intent-routing", "bounded-tool-loop", "jev-governance", "evidence-verification", "policy-enforcement", "mcp", "mcp-tool-discovery", "product-tools", "inventory-tools", "hybrid-rag", "grounding-threshold", "citations", "markdown"],
         AssistantResponseStyles.All));
 
     [HttpGet("agent")]
@@ -127,6 +128,12 @@ public sealed class AssistantController(
         var startedAt = TimeProvider.System.GetTimestamp();
         var sequence = 0;
         var persistedConversationId = request.ConversationId;
+        var approvalIdsBeforeRun = (await approvals.ListAsync(
+                commerceAgentOptions.CustomerId,
+                cancellationToken))
+            .Select(approval => approval.Id)
+            .ToHashSet();
+        var streamedApprovalIds = new HashSet<Guid>();
         IReadOnlyList<AssistantMessageDto> trustedMessages = request.Messages;
         if (memoryOptions.Enabled)
         {
@@ -191,6 +198,13 @@ public sealed class AssistantController(
                     continue;
                 }
 
+                if (update.Type == "approval" && update.Approval is not null)
+                {
+                    streamedApprovalIds.Add(update.Approval.Id);
+                    await WriteEventAsync("approval", update.Approval, cancellationToken);
+                    continue;
+                }
+
                 if (!string.IsNullOrEmpty(update.Content))
                 {
                     responseText.Append(update.Content);
@@ -199,6 +213,20 @@ public sealed class AssistantController(
                         new { sequence = sequence++, content = update.Content },
                         cancellationToken);
                 }
+            }
+
+            // MCP tools execute in a separate HTTP/DI scope. Their durable approval
+            // request is visible in PostgreSQL even though the chat scope's in-memory
+            // activity tracker cannot observe it. Emit newly persisted approvals here.
+            var approvalsAfterRun = await approvals.ListAsync(
+                commerceAgentOptions.CustomerId,
+                cancellationToken);
+            foreach (var approval in approvalsAfterRun.Where(approval =>
+                         string.Equals(approval.Status, HumanApprovalStatuses.Pending, StringComparison.Ordinal)
+                         && !approvalIdsBeforeRun.Contains(approval.Id)
+                         && streamedApprovalIds.Add(approval.Id)))
+            {
+                await WriteEventAsync("approval", approval, cancellationToken);
             }
 
             if (memoryOptions.Enabled && persistedConversationId is Guid conversationId && responseText.Length > 0)
@@ -242,6 +270,35 @@ public sealed class AssistantController(
     [HttpDelete("conversations/{id:guid}")]
     public async Task<IActionResult> DeleteConversation(Guid id, CancellationToken cancellationToken) =>
         await memory.DeleteAsync(id, commerceAgentOptions.CustomerId, cancellationToken) ? NoContent() : NotFound();
+
+    [HttpGet("approvals")]
+    public async Task<ActionResult<IReadOnlyList<HumanApprovalDto>>> GetApprovals(CancellationToken cancellationToken) =>
+        Ok(await approvals.ListAsync(commerceAgentOptions.CustomerId, cancellationToken));
+
+    [HttpGet("approvals/{id:guid}")]
+    public async Task<ActionResult<HumanApprovalDto>> GetApproval(Guid id, CancellationToken cancellationToken)
+    {
+        var approval = await approvals.GetAsync(id, commerceAgentOptions.CustomerId, cancellationToken);
+        return approval is null ? NotFound() : Ok(approval);
+    }
+
+    [HttpPost("approvals/{id:guid}/approve")]
+    public async Task<ActionResult<HumanApprovalDto>> Approve(Guid id,
+        [FromBody] HumanApprovalDecisionRequest? decision, CancellationToken cancellationToken)
+    {
+        var approval = await approvals.ApproveOrderAsync(id, commerceAgentOptions.CustomerId,
+            decision ?? new HumanApprovalDecisionRequest(), cancellationToken);
+        return approval is null ? NotFound() : Ok(approval);
+    }
+
+    [HttpPost("approvals/{id:guid}/reject")]
+    public async Task<ActionResult<HumanApprovalDto>> Reject(Guid id,
+        [FromBody] HumanApprovalDecisionRequest? decision, CancellationToken cancellationToken)
+    {
+        var approval = await approvals.RejectAsync(id, commerceAgentOptions.CustomerId,
+            decision ?? new HumanApprovalDecisionRequest(), cancellationToken);
+        return approval is null ? NotFound() : Ok(approval);
+    }
 
     private async Task WriteEventAsync(string eventName, object payload, CancellationToken cancellationToken)
     {

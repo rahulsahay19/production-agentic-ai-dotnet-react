@@ -224,12 +224,22 @@ See [multi-agent documentation](docs/multi-agent.md) for the routing policy, spe
 See [memory and state documentation](docs/memory-state.md) for the schema,
 migration command, API contract, safety boundaries, and demo workflow.
 
+## Module 14: human-in-the-loop approval
+
+- Pauses confirmed order placement before the irreversible commerce action
+- Persists approval requests, actors, reasons, timestamps, outcomes, and errors
+- Streams typed approval events to an interactive React Approve/Reject card
+- Revalidates expiry and cart state before execution and guarantees idempotent replay
+- Exposes approval list, detail, approve, and reject APIs for operational workflows
+
+See [human-in-the-loop documentation](docs/human-in-the-loop.md) for the lifecycle,
+API contract, migration command, safety model, and recording demo.
+
 ## Phase 2: coming next
 
 The remaining Phase 2 modules continue evolving the governed multi-agent
 platform toward production. Planned modules include:
 
-- **Human-in-the-loop** — approval gates, escalation, resumable workflows, and safe handling of high-impact operations
 - **AG-UI experiences** — visible agent progress, tool execution, approvals, and richer interactive workflows
 - **Security and safety** — identity, authorization, prompt-injection defence, content safety, secrets, and audit trails
 - **Evaluation and observability** — RAG quality, agent evaluations, traces, metrics, token usage, latency, and cost monitoring
@@ -304,18 +314,29 @@ the local database connection and OpenAI key with .NET user secrets. See the
 migrations, secrets, MCP Inspector, breakpoint timeout guidance, and common
 Docker/local routing mistakes.
 
-For a fresh PostgreSQL volume, apply the committed migrations manually from the
-repository root. PostgreSQL must already be running:
+### EF Core migration workflow
+
+When recording a module that changes the EF Core model, demonstrate migration
+creation first from the repository root:
+
+```powershell
+dotnet ef migrations add <MigrationName> --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api
+```
+
+Inspect and commit the generated migration `.cs`, `.Designer.cs`, and updated
+`NexaStoreDbContextModelSnapshot.cs`. Then start PostgreSQL and apply it:
 
 ```powershell
 docker compose up -d postgres
 dotnet ef database update --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api --connection "Host=localhost;Port=5432;Database=nexastore;Username=nexastore;Password=<POSTGRES_PASSWORD>"
 ```
 
-Create a migration only after intentionally changing the EF model, then commit
-both generated migration files and the updated model snapshot. Multiple
-checkouts must use the same migration files and migration ID; do not generate
-another migration for an already-created schema change.
+`migrations add` creates version-controlled source files; `database update`
+applies those files to PostgreSQL. Docker Compose can apply committed migrations
+at API startup, but it does not generate migration source files. Students who
+clone completed module code run only `database update`. Multiple checkouts must
+share the same migration files and migration ID instead of independently
+generating the same migration.
 
 Module 12 includes the metadata-only
 `20261114195716_FixCartItemKeyGeneration` migration. It pairs with

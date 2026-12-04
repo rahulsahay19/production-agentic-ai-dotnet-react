@@ -11,15 +11,23 @@ bounded, customer-isolated context before the orchestrator selects a specialist.
 - `agent_conversation_summaries` compacts older turns when the configured threshold is crossed.
 - `agent_workflow_states` persists checkout state, cart fingerprints, expiry, and completed order IDs.
 
-The committed migration is `AddAgentMemoryAndWorkflowState`. Apply it from the
-repository root while PostgreSQL/pgvector is running:
+During the Module 13 implementation recording, generate the migration after the
+model changes:
+
+```powershell
+dotnet ef migrations add AddAgentMemoryAndWorkflowState --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api
+```
+
+Inspect and commit both generated files and the model snapshot. Then apply it
+from the repository root while PostgreSQL/pgvector is running:
 
 ```powershell
 dotnet ef database update --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api --connection "Host=localhost;Port=5432;Database=nexastore;Username=nexastore;Password=NexaStore_Local_2026!"
 ```
 
-Compose applies committed migrations automatically. Visual Studio local runs use
-the command above because startup migration application is disabled there.
+Compose applies committed migrations automatically but does not create them.
+Students using completed code run only `database update`. Visual Studio local
+runs use the command above because startup migration application is disabled.
 
 ## Request contract
 

@@ -9,6 +9,7 @@ export type AssistantMessage = {
   handoff?: AgentHandoff;
   governance?: JevDecision;
   verification?: JevVerification;
+  approval?: HumanApproval;
 };
 
 export type AssistantToolActivity = { name: string; label: string };
@@ -34,6 +35,18 @@ export type JevVerification = {
   status: string;
   evidenceUsed: string[];
   missingEvidence: string[];
+};
+
+export type HumanApproval = {
+  id: string;
+  action: string;
+  risk: string;
+  status: "pending" | "approved" | "rejected" | "executed" | "failed" | "expired";
+  summary: string;
+  expiresAt: string;
+  orderId?: string;
+  orderNumber?: string;
+  error?: string;
 };
 
 export type AssistantStatus = {
@@ -65,5 +78,6 @@ export type AssistantStreamEvent =
   | ({ type: "handoff" } & AgentHandoff)
   | ({ type: "governance" } & JevDecision)
   | ({ type: "verification" } & JevVerification)
+  | ({ type: "approval" } & HumanApproval)
   | { type: "done"; requestId: string; conversationId?: string; chunks: number; elapsedMs: number }
   | { type: "error"; message: string };

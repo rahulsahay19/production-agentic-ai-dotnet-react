@@ -72,8 +72,7 @@ Creating and applying migrations are intentionally separate operations:
 
 ```text
 dotnet ef migrations add  -> creates versioned migration source files
-dotnet ef database update -> applies those files to a running database
-dotnet ef database update -> applies committed migrations to Docker PostgreSQL
+dotnet ef database update -> applies committed migration files to a running database
 ```
 
 After intentionally changing the EF model, create the migration once in the

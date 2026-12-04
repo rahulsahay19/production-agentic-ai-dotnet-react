@@ -10,6 +10,8 @@ namespace NexaStore.Infrastructure.AI
         public void Record(string toolName, string label) =>
             _activities.Enqueue(AssistantStreamUpdate.Tool(toolName, label));
 
+        public void RecordApproval(HumanApprovalDto approval) =>
+            _activities.Enqueue(AssistantStreamUpdate.HumanApproval(approval));
         public IEnumerable<AssistantStreamUpdate> Drain()
         {
             while (_activities.TryDequeue(out var activity))

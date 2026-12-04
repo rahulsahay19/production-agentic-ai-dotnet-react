@@ -55,4 +55,22 @@ namespace NexaStore.Infrastructure.AI
             builder.HasIndex(x => x.ExpiresAt);
         }
     }
+    internal sealed class HumanApprovalRequestConfiguration : IEntityTypeConfiguration<HumanApprovalRequest>
+    {
+        public void Configure(EntityTypeBuilder<HumanApprovalRequest> builder)
+        {
+            builder.ToTable("human_approval_requests"); 
+            builder.HasKey(x => x.Id);
+            builder.Property(x => x.Id).ValueGeneratedNever();
+            builder.Property(x => x.Action).HasMaxLength(80).IsRequired();
+            builder.Property(x => x.Summary).HasMaxLength(2000).IsRequired();
+            builder.Property(x => x.Status).HasMaxLength(30).IsRequired();
+            builder.Property(x => x.DecidedBy).HasMaxLength(200);
+            builder.Property(x => x.DecisionReason).HasMaxLength(1000);
+            builder.Property(x => x.Error).HasMaxLength(2000);
+            builder.HasIndex(x => new { x.CustomerId, x.Status, x.CreatedAt });
+            builder.HasIndex(x => x.WorkflowStateId).IsUnique();
+            builder.HasOne<AgentWorkflowState>().WithMany().HasForeignKey(x => x.WorkflowStateId).OnDelete(DeleteBehavior.Cascade);
+        }
+    }
 }

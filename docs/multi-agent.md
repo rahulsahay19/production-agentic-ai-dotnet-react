@@ -117,7 +117,14 @@ builder.HasKey(item => item.Id);
 builder.Property(item => item.Id).ValueGeneratedNever();
 ```
 
-The committed migration is:
+During the original Module 12 implementation, generate the migration after the
+mapping change:
+
+```powershell
+dotnet ef migrations add FixCartItemKeyGeneration --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api
+```
+
+The resulting committed migration is:
 
 ```text
 20261114195716_FixCartItemKeyGeneration
@@ -129,16 +136,19 @@ history. The runtime behavior changes when the API is rebuilt with the updated
 configuration. Do not generate another migration for this fix in a second
 checkout—copy or merge the committed migration files and model snapshot.
 
-With PostgreSQL/pgvector running, apply all committed migrations from the
-repository root:
+After inspecting and committing the generated files and model snapshot, apply
+the migration. In a student or secondary checkout where it already exists, skip
+`migrations add`. With PostgreSQL/pgvector running, apply all committed
+migrations from the repository root:
 
 ```powershell
 dotnet ef database update --project backend/NexaStore.Infrastructure --startup-project backend/NexaStore.Api --connection "Host=localhost;Port=5432;Database=nexastore;Username=nexastore;Password=NexaStore_Local_2026!"
 ```
 
-Docker Compose applies it automatically because the API container sets
-`Database__ApplyMigrationsOnStartup=true`. The Visual Studio profile keeps that
-setting disabled, so use the command above before running the API locally.
+Docker Compose applies the committed migration automatically because the API
+container sets `Database__ApplyMigrationsOnStartup=true`. The Visual Studio
+profile keeps that setting disabled, so use the command above before running the
+API locally. Docker does not generate migration source files.
 
 AI cart mutations also execute in a fresh dependency-injection scope, retry one
 optimistic-concurrency conflict, and deduplicate identical parallel

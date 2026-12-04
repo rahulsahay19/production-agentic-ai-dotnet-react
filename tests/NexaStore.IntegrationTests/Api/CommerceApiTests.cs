@@ -323,7 +323,7 @@ public sealed class CommerceApiTests(NexaStoreApiFactory factory) : IClassFixtur
     }
 
     [Fact]
-    public async Task CommerceAgentTools_AddPreviewAndPlaceOrderIdempotently()
+    public async Task CommerceAgentTools_PausesForHumanApprovalAndExecutesIdempotently()
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var tools = scope.ServiceProvider.GetRequiredService<NexaStoreAiTools>();
@@ -350,14 +350,27 @@ public sealed class CommerceApiTests(NexaStoreApiFactory factory) : IClassFixtur
         Assert.Equal(64, workflow.ConfirmationHash.Length);
         Assert.DoesNotContain(preview.ConfirmationCode!, workflow.Payload, StringComparison.OrdinalIgnoreCase);
 
-        var placed = await tools.PlaceOrderAsync(preview.ConfirmationCode!, CancellationToken.None);
-        var replay = await tools.PlaceOrderAsync(preview.ConfirmationCode!, CancellationToken.None);
+        var pending = await tools.PlaceOrderAsync(preview.ConfirmationCode!, CancellationToken.None);
+        var pendingReplay = await tools.PlaceOrderAsync(preview.ConfirmationCode!, CancellationToken.None);
 
-        Assert.True(placed.Success);
-        Assert.False(placed.IdempotentReplay);
-        Assert.True(replay.Success);
-        Assert.True(replay.IdempotentReplay);
-        Assert.Equal(placed.OrderId, replay.OrderId);
+        Assert.False(pending.Success);
+        Assert.True(pending.ApprovalRequired);
+        Assert.Equal(pending.ApprovalId, pendingReplay.ApprovalId);
+        var approvals = scope.ServiceProvider.GetRequiredService<HumanApprovalService>();
+        var executed = await approvals.ApproveOrderAsync(
+            pending.ApprovalId!.Value,
+            workflow.CustomerId,
+            new HumanApprovalDecisionRequest("Approved during integration test", "integration-test"),
+            CancellationToken.None);
+        var replay = await approvals.ApproveOrderAsync(
+            pending.ApprovalId.Value,
+            workflow.CustomerId,
+            new HumanApprovalDecisionRequest("Replay", "integration-test"),
+            CancellationToken.None);
+
+        Assert.Equal(HumanApprovalStatuses.Executed, executed!.Status);
+        Assert.NotNull(executed.OrderId);
+        Assert.Equal(executed.OrderId, replay!.OrderId);
     }
 
     [Fact]

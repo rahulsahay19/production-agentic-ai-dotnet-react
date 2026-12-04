@@ -642,6 +642,66 @@ namespace NexaStore.Infrastructure.Persistence.Migrations
                     b.ToTable("agent_workflow_states", (string)null);
                 });
 
+            modelBuilder.Entity("NexaStore.Infrastructure.AI.HumanApprovalRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DecidedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("DecisionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("WorkflowStateId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkflowStateId")
+                        .IsUnique();
+
+                    b.HasIndex("CustomerId", "Status", "CreatedAt");
+
+                    b.ToTable("human_approval_requests", (string)null);
+                });
+
             modelBuilder.Entity("NexaStore.Infrastructure.Knowledge.KnowledgeChunk", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1076,6 +1136,15 @@ namespace NexaStore.Infrastructure.Persistence.Migrations
                     b.HasOne("NexaStore.Infrastructure.AI.AgentConversation", null)
                         .WithMany("Messages")
                         .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NexaStore.Infrastructure.AI.HumanApprovalRequest", b =>
+                {
+                    b.HasOne("NexaStore.Infrastructure.AI.AgentWorkflowState", null)
+                        .WithMany()
+                        .HasForeignKey("WorkflowStateId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

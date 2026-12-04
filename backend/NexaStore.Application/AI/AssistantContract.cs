@@ -81,6 +81,17 @@
         string Intent,
         string ReasonCode);
 
+    public sealed record HumanApprovalDto(
+        Guid Id,
+        string Action,
+        string Risk,
+        string Status,
+        string Summary,
+        DateTimeOffset ExpiresAt,
+        Guid? OrderId = null,
+        string? OrderNumber = null,
+        string? Error = null);
+
     public sealed record AssistantStreamUpdate(
         string Type,
         string? Content = null,
@@ -88,7 +99,8 @@
         string? ToolLabel = null,
         JevDecisionDto? Decision = null,
         JevVerificationDto? Verification = null,
-        AgentHandoffDto? Handoff = null)
+        AgentHandoffDto? Handoff = null,
+        HumanApprovalDto? Approval = null)
     {
         public static AssistantStreamUpdate Delta(string content) => new("delta", Content: content);
         public static AssistantStreamUpdate Tool(string name, string label) => new("tool", ToolName:name, ToolLabel: label);
@@ -98,6 +110,8 @@
             new("verification", Verification:verification);
         public static AssistantStreamUpdate AgentHandoff(AgentHandoffDto handoff) =>
             new("handoff", Handoff:handoff);
+        public static AssistantStreamUpdate HumanApproval(HumanApprovalDto approval) =>
+            new("approval", Approval: approval);
     }
 
     public interface INexaAssistantService
