@@ -1,4 +1,5 @@
 ﻿using NexaStore.Application.AI;
+using System.Text.RegularExpressions;
 
 namespace NexaStore.Infrastructure.AI;
 
@@ -17,6 +18,7 @@ public sealed class NexaStoreAgentRouter : IAgentRouter
     private static readonly string[] CommerceActionTerms =
     [
         "cart", "checkout", "place order", "place the order", "confirm order",
+        "confirm the order", "confirm my order", "confirmation code", "order code",
         "buy it for me", "purchase it for me"
     ];
     private static readonly string[] PolicyTerms =
@@ -58,6 +60,19 @@ public sealed class NexaStoreAgentRouter : IAgentRouter
         var recentConversation = string.Join(
             " ",
             messages.TakeLast(3).Select(message => message.Content.Trim().ToLowerInvariant()));
+        var hasRecentConfirmationPrompt = messages
+            .TakeLast(4)
+            .Any(message =>
+                string.Equals(message.Role, "assistant", StringComparison.OrdinalIgnoreCase)
+                && message.Content.Contains("confirmation code", StringComparison.OrdinalIgnoreCase));
+
+        if (hasRecentConfirmationPrompt && ContainsOrderConfirmationCode(request))
+        {
+            return new AgentRoute(
+                NexaStoreAgentIds.CommerceOperations,
+                "cart-and-order-operations",
+                "order-confirmation-code-detected");
+        }
 
         if (ContainsAny(request, CommerceActionTerms))
         {
@@ -126,4 +141,7 @@ public sealed class NexaStoreAgentRouter : IAgentRouter
 
     private static bool ContainsAny(string value, IEnumerable<string> terms) =>
         terms.Any(term => value.Contains(term, StringComparison.Ordinal));
+
+    private static bool ContainsOrderConfirmationCode(string value) =>
+        Regex.IsMatch(value, @"\b[0-9a-f]{32}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 }

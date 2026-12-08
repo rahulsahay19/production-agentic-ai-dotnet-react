@@ -16,12 +16,36 @@ public sealed class MultiAgentRoutingTests
     [InlineData("Summarize the return policy.", NexaStoreAgentIds.Policy)]
     [InlineData("We need an enterprise fleet deployment plan.", NexaStoreAgentIds.Enterprise)]
     [InlineData("Add this laptop to my cart.", NexaStoreAgentIds.CommerceOperations)]
+    [InlineData("Confirm the order using code 0123456789ABCDEF0123456789ABCDEF.", NexaStoreAgentIds.CommerceOperations)]
     public void Route_SelectsNarrowestSpecialist(string request, string expectedAgent)
     {
         var route = _router.Route([new AssistantMessageDto("user", request)]);
 
         Assert.Equal(expectedAgent, route.AgentId);
         Assert.False(string.IsNullOrWhiteSpace(route.ReasonCode));
+    }
+
+    [Fact]
+    public void Route_BareConfirmationCodeUsesRecentConfirmationContext()
+    {
+        var route = _router.Route(
+        [
+            new AssistantMessageDto("assistant",
+                "The order total is INR 283,188.20. Confirm with confirmation code 0123456789ABCDEF0123456789ABCDEF."),
+            new AssistantMessageDto("user", "0123456789ABCDEF0123456789ABCDEF")
+        ]);
+
+        Assert.Equal(NexaStoreAgentIds.CommerceOperations, route.AgentId);
+        Assert.Equal("order-confirmation-code-detected", route.ReasonCode);
+    }
+
+    [Fact]
+    public void Route_BareHexWithoutConfirmationContextDoesNotAuthorizeCommerceAction()
+    {
+        var route = _router.Route(
+            [new AssistantMessageDto("user", "0123456789ABCDEF0123456789ABCDEF")]);
+
+        Assert.NotEqual(NexaStoreAgentIds.CommerceOperations, route.AgentId);
     }
 
     [Fact]

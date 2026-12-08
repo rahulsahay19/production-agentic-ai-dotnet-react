@@ -61,6 +61,11 @@ Routing priority is intentionally deterministic:
 Cart, checkout, and order-confirmation language is evaluated before those
 routes and delegated to Commerce Operations.
 
+A bare 32-character confirmation code also routes to Commerce Operations when a
+recent assistant turn issued a confirmation code. Without that trusted
+conversation context, arbitrary hexadecimal text is not treated as transaction
+authorization.
+
 The latest user message determines the route. Every route returns an agent ID,
 intent, and safe reason code; it does not expose model chain-of-thought.
 
