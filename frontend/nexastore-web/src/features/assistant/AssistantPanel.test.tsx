@@ -155,6 +155,30 @@ describe("AssistantPanel", () => {
     expect(screen.getByText("Evidence verified")).toBeInTheDocument();
   });
 
+  it("renders a correlated AG-UI run timeline through completion", async () => {
+    vi.mocked(streamAssistantResponse).mockImplementation(
+      async (_messages, _responseStyle, onEvent) => {
+        onEvent({ type: "started", requestId: "run-12345678", agent: "NexaStore Orchestrator",
+          model: "gpt-5.6-terra", responseStyle: "balanced" });
+        onEvent({ type: "handoff", fromAgent: "NexaStore Orchestrator",
+          toAgent: "NexaStore Product Agent", intent: "product-discovery", reasonCode: "product-route" });
+        onEvent({ type: "tool", name: "search_products", label: "Searched the live product catalog" });
+        onEvent({ type: "delta", sequence: 0, content: "One product matched." });
+        onEvent({ type: "done", requestId: "run-12345678", chunks: 1, elapsedMs: 1200 });
+      },
+    );
+    const user = userEvent.setup();
+    renderWithQueryClient(<AssistantPanel open onClose={() => undefined} />);
+
+    await user.click(screen.getByRole("button", { name: "Show me AI-ready laptops with at least 16 GB VRAM." }));
+
+    expect(await screen.findByTestId("agent-run-timeline")).toBeInTheDocument();
+    expect(screen.getAllByText("Run completed").length).toBeGreaterThan(0);
+    expect(screen.getByText("Handed off to NexaStore Product Agent")).toBeInTheDocument();
+    expect(screen.getAllByText("Searched the live product catalog").length).toBeGreaterThan(0);
+    expect(screen.getByText("1.2s")).toBeInTheDocument();
+  });
+
   it("renders assistant Markdown as semantic HTML", async () => {
     vi.mocked(streamAssistantResponse).mockImplementation(
       async (_messages, _responseStyle, onEvent) => {

@@ -235,12 +235,23 @@ migration command, API contract, safety boundaries, and demo workflow.
 See [human-in-the-loop documentation](docs/human-in-the-loop.md) for the lifecycle,
 API contract, migration command, safety model, and recording demo.
 
+## Module 15: AG-UI agent experiences
+
+- Correlated agent runs with running, waiting, completed, failed, and cancelled states
+- Collapsible event timeline for handoffs, JEV, tools, approvals, and verification
+- Visible elapsed duration, model, response style, specialist, and tool activity
+- User-driven streaming cancellation with an immediate terminal state
+- Durable reconstruction of pending human-approval runs after reopening the assistant
+- Structured results remain paired with grounded Markdown answers
+
+See [AG-UI documentation](docs/ag-ui.md) for the event mapping, state model,
+protocol boundary, and recommended demonstration sequence.
+
 ## Phase 2: coming next
 
 The remaining Phase 2 modules continue evolving the governed multi-agent
 platform toward production. Planned modules include:
 
-- **AG-UI experiences** — visible agent progress, tool execution, approvals, and richer interactive workflows
 - **Security and safety** — identity, authorization, prompt-injection defence, content safety, secrets, and audit trails
 - **Evaluation and observability** — RAG quality, agent evaluations, traces, metrics, token usage, latency, and cost monitoring
 - **Local production stack** — resilient services, queues, caching, operational controls, and deployment hardening

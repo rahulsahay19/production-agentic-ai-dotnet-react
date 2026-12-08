@@ -19,12 +19,15 @@ import { useQueryClient } from "@tanstack/react-query";
 import { cartKey } from "@/features/cart/queries";
 import { decideApproval, deleteConversation, getApprovals, getAssistantStatus, getConversation, getConversations, streamAssistantResponse } from "./api";
 import type {
+  AgentRunEvent,
+  AgentRunStatus,
   AssistantMessage,
   AssistantResponseStyle,
   AssistantStatus,
   ConversationSummary,
 } from "./types";
 import { MarkdownMessage } from "./MarkdownMessage";
+import { AgentRunTimeline } from "./AgentRunTimeline";
 
 const suggestions = [
   "Show me AI-ready laptops with at least 16 GB VRAM.",
@@ -40,6 +43,24 @@ const welcome: AssistantMessage = {
     "Hi, I’m Nexa AI. I coordinate specialist agents for product discovery, support, policy, enterprise guidance, demo-cart changes, and explicitly confirmed orders.",
 };
 const conversationStorageKey = "nexastore.assistant.conversationId";
+
+function appendRunEvent(
+  message: AssistantMessage,
+  event: Omit<AgentRunEvent, "id">,
+  status?: AgentRunStatus,
+  elapsedMs?: number,
+): AssistantMessage {
+  if (!message.run) return message;
+  return {
+    ...message,
+    run: {
+      ...message.run,
+      status: status ?? message.run.status,
+      elapsedMs: elapsedMs ?? message.run.elapsedMs,
+      events: [...message.run.events, { ...event, id: crypto.randomUUID() }],
+    },
+  };
+}
 
 const responseStyles: { value: AssistantResponseStyle; label: string }[] = [
   { value: "concise", label: "Concise" },
@@ -67,6 +88,7 @@ export function AssistantPanel({
   const [elapsedMs, setElapsedMs] = useState<number>();
   const [error, setError] = useState<string>();
   const [decidingApproval, setDecidingApproval] = useState<string>();
+  const [activeAssistantId, setActiveAssistantId] = useState<string>();
   const queryClient = useQueryClient();
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -90,6 +112,14 @@ export function AssistantPanel({
         const known = new Set(current.flatMap((message) => message.approval ? [message.approval.id] : []));
         return [...current, ...pending.filter((approval) => !known.has(approval.id)).map((approval) => ({
           id: `approval-${approval.id}`, role: "assistant" as const, content: "", approval,
+          run: {
+            requestId: approval.id,
+            agent: "NexaStore Commerce Operations Agent",
+            status: "waiting" as const,
+            startedAt: Date.parse(approval.expiresAt),
+            events: [{ id: `approval-event-${approval.id}`, kind: "approval" as const,
+              label: "Human decision required", detail: approval.summary, status: "waiting" as const }],
+          },
         }))];
       });
     }).catch(() => undefined);
@@ -148,6 +178,7 @@ export function AssistantPanel({
     setError(undefined);
     setElapsedMs(undefined);
     setStreaming(true);
+    setActiveAssistantId(assistantId);
     const controller = new AbortController();
     abortRef.current = controller;
 
@@ -169,6 +200,19 @@ export function AssistantPanel({
             setConversationId(event.conversationId);
             localStorage.setItem(conversationStorageKey, event.conversationId);
           }
+          if (event.type === "started") {
+            setMessages((current) => current.map((message) => message.id === assistantId ? {
+              ...message,
+              run: {
+                requestId: event.requestId,
+                agent: event.agent ?? "NexaStore Agent",
+                status: "running",
+                startedAt: Date.now(),
+                events: [{ id: crypto.randomUUID(), kind: "started", label: "Run started",
+                  detail: `${event.model} · ${event.responseStyle}`, status: "active" }],
+              },
+            } : message));
+          }
           if (event.type === "tool") {
             if (["add_to_cart", "update_cart_item", "remove_cart_item", "place_order"].includes(event.name)) {
               void queryClient.invalidateQueries({ queryKey: cartKey });
@@ -176,13 +220,13 @@ export function AssistantPanel({
             setMessages((current) =>
               current.map((message) =>
                 message.id === assistantId
-                  ? {
+                  ? appendRunEvent({
                       ...message,
                       tools: [
                         ...(message.tools ?? []),
                         { name: event.name, label: event.label },
                       ],
-                    }
+                    }, { kind: "tool", label: event.label, detail: event.name, status: "success" })
                   : message,
               ),
             );
@@ -191,7 +235,10 @@ export function AssistantPanel({
             setMessages((current) =>
               current.map((message) =>
                 message.id === assistantId
-                  ? { ...message, governance: event }
+                  ? appendRunEvent({ ...message, governance: event }, {
+                      kind: "governance", label: `JEV allowed ${event.route}`,
+                      detail: `${event.risk} risk · ${event.evidenceRequirement}`, status: "success",
+                    })
                   : message,
               ),
             );
@@ -200,7 +247,10 @@ export function AssistantPanel({
             setMessages((current) =>
               current.map((message) =>
                 message.id === assistantId
-                  ? { ...message, handoff: event }
+                  ? appendRunEvent({ ...message, handoff: event }, {
+                      kind: "handoff", label: `Handed off to ${event.toAgent}`,
+                      detail: event.intent, status: "neutral",
+                    })
                   : message,
               ),
             );
@@ -209,17 +259,34 @@ export function AssistantPanel({
             setMessages((current) =>
               current.map((message) =>
                 message.id === assistantId
-                  ? { ...message, verification: event }
+                  ? appendRunEvent({ ...message, verification: event }, {
+                      kind: "verification", label: event.passed ? "Evidence verified" : "Evidence incomplete",
+                      detail: event.evidenceUsed.join(", "), status: event.passed ? "success" : "error",
+                    })
                   : message,
               ),
             );
           }
           if (event.type === "approval") {
             setMessages((current) => current.map((message) =>
-              message.id === assistantId ? { ...message, approval: event } : message));
+              message.id === assistantId ? appendRunEvent({ ...message, approval: event }, {
+                kind: "approval", label: "Waiting for human approval", detail: event.summary, status: "waiting",
+              }, "waiting") : message));
           }
-          if (event.type === "done") setElapsedMs(event.elapsedMs);
-          if (event.type === "error") setError(event.message);
+          if (event.type === "done") {
+            setElapsedMs(event.elapsedMs);
+            setMessages((current) => current.map((message) => {
+              if (message.id !== assistantId || !message.run || message.run.status === "waiting") return message;
+              return appendRunEvent(message, { kind: "completed", label: "Run completed",
+                status: "success" }, "completed", event.elapsedMs);
+            }));
+          }
+          if (event.type === "error") {
+            setError(event.message);
+            setMessages((current) => current.map((message) => message.id === assistantId
+              ? appendRunEvent(message, { kind: "failed", label: "Run failed",
+                  detail: event.message, status: "error" }, "failed") : message));
+          }
         },
         controller.signal,
         conversationId,
@@ -235,10 +302,11 @@ export function AssistantPanel({
     } finally {
       setMessages((current) =>
         current.filter(
-          (message) => message.id !== assistantId || message.content.trim().length > 0 || !!message.approval,
+          (message) => message.id !== assistantId || message.content.trim().length > 0 || !!message.approval || !!message.run,
         ),
       );
       setStreaming(false);
+      setActiveAssistantId(undefined);
       abortRef.current = null;
     }
   };
@@ -330,6 +398,7 @@ export function AssistantPanel({
                     : "rounded-tl-sm border border-white/8 bg-white/5 text-slate-300"
                 }`}
               >
+                {message.run && <AgentRunTimeline run={message.run} />}
                 {message.handoff && (
                   <div className="mb-2 flex items-center gap-2 rounded-lg border border-amber-300/20 bg-amber-300/7 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
                     <Network size={12} />
@@ -379,7 +448,10 @@ export function AssistantPanel({
                             setDecidingApproval(message.approval!.id); setError(undefined);
                             try {
                               const approval = await decideApproval(message.approval!.id, "approve");
-                              setMessages((current) => current.map((entry) => entry.id === message.id ? { ...entry, approval } : entry));
+                              setMessages((current) => current.map((entry) => entry.id === message.id
+                                ? appendRunEvent({ ...entry, approval }, { kind: "completed",
+                                    label: "Human approved and action executed", detail: approval.orderNumber,
+                                    status: "success" }, "completed") : entry));
                               await queryClient.invalidateQueries({ queryKey: cartKey });
                             } catch (approvalError) { setError(approvalError instanceof Error ? approvalError.message : "Approval failed."); }
                             finally { setDecidingApproval(undefined); }
@@ -390,7 +462,9 @@ export function AssistantPanel({
                             setDecidingApproval(message.approval!.id); setError(undefined);
                             try {
                               const approval = await decideApproval(message.approval!.id, "reject", "Rejected by the human operator");
-                              setMessages((current) => current.map((entry) => entry.id === message.id ? { ...entry, approval } : entry));
+                              setMessages((current) => current.map((entry) => entry.id === message.id
+                                ? appendRunEvent({ ...entry, approval }, { kind: "cancelled",
+                                    label: "Human rejected the action", status: "error" }, "cancelled") : entry));
                             } catch (approvalError) { setError(approvalError instanceof Error ? approvalError.message : "Rejection failed."); }
                             finally { setDecidingApproval(undefined); }
                           }}
@@ -486,7 +560,13 @@ export function AssistantPanel({
             {streaming ? (
               <button
                 type="button"
-                onClick={() => abortRef.current?.abort()}
+                onClick={() => {
+                  abortRef.current?.abort();
+                  if (activeAssistantId) setMessages((current) => current.map((message) =>
+                    message.id === activeAssistantId ? appendRunEvent(message, {
+                      kind: "cancelled", label: "Run cancelled by user", status: "error",
+                    }, "cancelled") : message));
+                }}
                 className="grid size-10 place-items-center rounded-xl bg-rose-400/15 text-rose-300"
                 aria-label="Stop response"
               >

@@ -10,6 +10,36 @@ export type AssistantMessage = {
   governance?: JevDecision;
   verification?: JevVerification;
   approval?: HumanApproval;
+  run?: AgentRunView;
+};
+
+export type AgentRunStatus = "running" | "waiting" | "completed" | "failed" | "cancelled";
+export type AgentRunEventKind =
+  | "started"
+  | "handoff"
+  | "governance"
+  | "tool"
+  | "approval"
+  | "verification"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export type AgentRunEvent = {
+  id: string;
+  kind: AgentRunEventKind;
+  label: string;
+  detail?: string;
+  status: "active" | "waiting" | "success" | "error" | "neutral";
+};
+
+export type AgentRunView = {
+  requestId: string;
+  agent: string;
+  status: AgentRunStatus;
+  startedAt: number;
+  elapsedMs?: number;
+  events: AgentRunEvent[];
 };
 
 export type AssistantToolActivity = { name: string; label: string };
@@ -70,6 +100,7 @@ export type AssistantStreamEvent =
       type: "started";
       requestId: string;
       conversationId?: string;
+      agent?: string;
       model: string;
       responseStyle: AssistantResponseStyle;
     }
